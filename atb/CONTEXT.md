@@ -4,7 +4,9 @@
 
 当前核心版本：1.5.3-atb.p2p1。上游95cca3f、hbb_common fae47e0、生成桥来源及工具链详见 BUILDING.md。公共库已完整放在libs/hbb_common，生成桥已加入源码，不依赖本机未公开文件。
 
-2026-12-01启动器修订2已实现并验证：用户报告关闭后无托盘、再次双击EXE只提示运行中。根因是便携运行不满足上游自动托盘条件，而NSIS和PS双层FindWindow直接拒绝隐藏窗口。Start-ATB-RustDesk.ps1恢复同路径且校验过核心的窗口、请求原生--tray；NSIS在展开前使用临时启动器ResumeOnly探测，保留不同目录旧版拒绝。隔离真实Win32隐藏窗口先RED复现旧错误，最终PS恢复/托盘请求、完整NSIS EXE恢复且运行文件未覆盖、不同客户端保护三项通过，原4项包校验通过。测试途中发现NSIS插件目录native System.dll干扰PS5 C#编译，已将预检工作目录移至TEMP；诊断插桩已移除。托盘请求使用夹具记录，不冒称另一台控制端真实图标点击/公网验收。仅启动器、封装及使用说明变动；本地程序/完整工作区源码快照及摘要位于ATB主项目exports/ATB-RustDesk-launcher2-20261201，以该目录清单和独立成品校验证据为准，该工作区快照不是正式发行。用户已要求重新上传；当前准备从干净公开提交构建EXE、程序ZIP及完整源码，以独立rustdesk-v1.5.3-atb.p2p1-launcher2标签发布，保留旧发行与平台latest，最终状态以发布清单和主项目接续为准。核心/配置/现用远控/服务器未改。
+2026-12-01启动器修订2已按用户“重新上传”要求正式发布：源码/打包提交8d9e7ac790379f548547cffe1bf19572a179e841，独立标签rustdesk-v1.5.3-atb.p2p1-launcher2，发布地址https://github.com/HYJJJJ/ATB/releases/tag/rustdesk-v1.5.3-atb.p2p1-launcher2。五项公开资产为EXE、程序ZIP、同提交完整source.zip、SHA256SUMS.txt和release-manifest.json；EXE 23,440,352字节/SHA256 5a571ff2e0420e1837fae30203cd969f63319e94cf42b30f5d2a7e9a19d9ebd5。正式EXE中文空格路径/CHECKONLY、95项运行文件/原版一致性、DLL同步烟测、版本及1165项源码Git blob校验通过，三项恢复及四项包校验重新通过。发布前草稿和发布后GitHub五资产大小/摘要、分支及标签提交均核对，主项目证据test-results/rustdesk-client-build/{launcher2-release-validation,github-launcher2-draft,github-launcher2-published}.json。旧发行/旧标签保留，平台latest仍v0.8.0。实际另一台控制端托盘点击/公网媒体验收未重做；现用远控、服务、配置、服务器未动。后续本段接续文档提交不改变发行资产对应的8d9e7ac。
+
+2026-12-01启动器修订2已实现并验证：用户报告关闭后无托盘、再次双击EXE只提示运行中。根因是便携运行不满足上游自动托盘条件，而NSIS和PS双层FindWindow直接拒绝隐藏窗口。Start-ATB-RustDesk.ps1恢复同路径且校验过核心的窗口、请求原生--tray；NSIS在展开前使用临时启动器ResumeOnly探测，保留不同目录旧版拒绝。隔离真实Win32隐藏窗口先RED复现旧错误，最终PS恢复/托盘请求、完整NSIS EXE恢复且运行文件未覆盖、不同客户端保护三项通过，原4项包校验通过。测试途中发现NSIS插件目录native System.dll干扰PS5 C#编译，已将预检工作目录移至TEMP；诊断插桩已移除。托盘请求使用夹具记录，不冒称另一台控制端真实图标点击/公网验收。仅启动器、封装及使用说明变动；本地程序/完整工作区源码快照及摘要位于ATB主项目exports/ATB-RustDesk-launcher2-20261201，以该目录清单和独立成品校验证据为准，该工作区快照不是正式发行。随后已从干净公开提交生成正式包并上传，以顶部修订2正式发布记录为准。核心/配置/现用远控/服务器未改。
 
 2026-12-01 EXE延迟反馈已定位：用户确认控制端须重新开启UDP打洞和IPv6 P2P；开启并重连后，被控端实测8秒IPv6 UDP持续双向传输、TCP中继媒体消失。原测试包与正式ZIP的95个运行文件摘要完全一致，不能归因压缩封装或核心降级。尚未查明对端开关需要重新设置的具体来源，未修改产品或启动默认值，不应每次启动覆盖用户显式关闭选项。最终显示延迟/FPS仍需实测；本轮无提交、打包、上传或服务器变更。
 

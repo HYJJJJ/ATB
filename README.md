@@ -4,9 +4,9 @@
 
 基于 RustDesk 的社区修改版，针对“中继先就绪，导致已响应的 UDP / IPv6 直连尝试被过早取消”进行修复。保留原有认证、加密、硬件编解码与中继回退，适合使用自建 RustDesk 服务的个人远控场景。
 
-**当前正式版：`1.5.3-atb.p2p1` · Windows 10 / 11 x64**
+**当前正式版：`1.5.3-atb.p2p1` · 启动器修订 2 · Windows 10 / 11 x64**
 
-[下载正式版](https://github.com/HYJJJJ/ATB/releases/tag/rustdesk-v1.5.3-atb.p2p1) · [使用说明](atb/USER-GUIDE.md) · [构建源码](atb/BUILDING.md) · [验证记录](atb/VALIDATION.md) · [上游 RustDesk](https://github.com/rustdesk/rustdesk)
+[下载正式版](https://github.com/HYJJJJ/ATB/releases/tag/rustdesk-v1.5.3-atb.p2p1-launcher2) · [使用说明](atb/USER-GUIDE.md) · [构建源码](atb/BUILDING.md) · [验证记录](atb/VALIDATION.md) · [上游 RustDesk](https://github.com/rustdesk/rustdesk)
 
 ## 改进了什么
 
@@ -27,6 +27,8 @@
 4. 按原设备 ID 和密码连接。被控电脑保持原 RustDesk 服务运行。
 
 EXE 无需管理员权限，运行文件放在当前用户的 `%LOCALAPPDATA%\ATB\RustDesk\1.5.3-atb.p2p1`，以后继续双击下载的 EXE 即可。也可下载原有 ZIP，解压后双击 `Start-ATB-RustDesk.cmd`。两种包使用相同的远控核心。
+
+启动器修订 2 补齐便携版原生托盘启动，主窗口关闭后可从通知区恢复，也可再次双击 EXE 唤起原窗口。恢复时保留原进程和远控连接，不覆盖正在使用的运行文件；远控核心和用户的 UDP / IPv6 设置保持原样。
 
 服务器配置不内置在公开包中。自建服务也需支持客户端的 UDP / IPv6 候选信令；本次实机使用的 OSS 服务端兼容补丁位于 `atb/server/`。客户端不能代替服务商 NAT 映射或让任意网络必然直连。
 

@@ -1,10 +1,41 @@
 # Starts the ATB RustDesk client from its portable package. Windows PowerShell 5.1.
 # It never replaces the installed client or stops an existing remote session.
 [CmdletBinding()]
-param([switch]$CheckOnly)
+param([switch]$CheckOnly, [switch]$ResumeOnly, [string]$PackageDirectory)
 $ErrorActionPreference = 'Stop'
-$rdManifestPath = Join-Path $PSScriptRoot 'P2P-build.json'
-$rdRuntime = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot 'client'))
+if (!$PackageDirectory) { $PackageDirectory = $PSScriptRoot }
+$rdManifestPath = Join-Path $PackageDirectory 'P2P-build.json'
+$rdRuntime = [IO.Path]::GetFullPath((Join-Path $PackageDirectory 'client'))
+$rdExecutable = Join-Path $rdRuntime 'rustdesk.exe'
+$rdDll = Join-Path $rdRuntime 'librustdesk.dll'
+$rdWindow = [IntPtr]::Zero
+if (!$CheckOnly) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class AtbP2PWindow {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr FindWindow(string className, string title);
+    [DllImport("user32.dll")]
+    public static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+    [DllImport("user32.dll")]
+    public static extern bool ShowWindowAsync(IntPtr window, int command);
+    [DllImport("user32.dll")]
+    public static extern bool SetForegroundWindow(IntPtr window);
+}
+'@
+    $rdWindow = [AtbP2PWindow]::FindWindow('FLUTTER_RUNNER_WIN32_WINDOW', 'RustDesk')
+    if ($rdWindow -ne [IntPtr]::Zero) {
+        [uint32]$rdWindowProcessId = 0
+        [void][AtbP2PWindow]::GetWindowThreadProcessId($rdWindow, [ref]$rdWindowProcessId)
+        $rdProcess = Get-Process -Id $rdWindowProcessId
+        if ($rdProcess.Path -ne $rdExecutable) {
+            throw 'A different RustDesk client is running. Exit its window from the tray, then open ATB RustDesk again. The installed Windows service can stay running.'
+        }
+    } elseif ($ResumeOnly) {
+        exit 3 # No main window: the EXE may safely unpack its payload.
+    }
+}
 $rdManifest = [IO.File]::ReadAllText($rdManifestPath) | ConvertFrom-Json
 function Get-FileSha256([string]$Path) {
     $rdHash = [Security.Cryptography.SHA256]::Create()
@@ -25,24 +56,14 @@ foreach ($rdEntry in $rdManifest.files) {
         throw ('Package file is missing or changed: ' + $rdEntry.path)
     }
 }
-$rdExecutable = Join-Path $rdRuntime 'rustdesk.exe'
-$rdDll = Join-Path $rdRuntime 'librustdesk.dll'
 if ($CheckOnly) {
     [pscustomobject]@{ version = $rdManifest.version; filesVerified = @($rdManifest.files).Count; started = $false } | ConvertTo-Json -Compress
     return
 }
-Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public static class AtbP2PWindow {
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern IntPtr FindWindow(string className, string title);
+$rdResumed = $rdWindow -ne [IntPtr]::Zero
+if (!$rdResumed) {
+    $rdProcess = Start-Process -FilePath $rdExecutable -ArgumentList '--no-server' -WorkingDirectory $rdRuntime -PassThru
 }
-'@
-if ([AtbP2PWindow]::FindWindow('FLUTTER_RUNNER_WIN32_WINDOW', 'RustDesk') -ne [IntPtr]::Zero) {
-    throw 'An existing RustDesk window is running. On the controlling computer, exit it from the tray, then run this launcher again. The installed Windows service can stay running.'
-}
-$rdProcess = Start-Process -FilePath $rdExecutable -ArgumentList '--no-server' -WorkingDirectory $rdRuntime -PassThru
 $rdLoaded = $false
 $rdDeadline = [DateTime]::UtcNow.AddSeconds(15)
 while ([DateTime]::UtcNow -lt $rdDeadline) {
@@ -57,13 +78,20 @@ while ([DateTime]::UtcNow -lt $rdDeadline) {
     Start-Sleep -Milliseconds 250
 }
 if (!$rdLoaded) { throw 'Could not verify the ATB RustDesk DLL in the new process.' }
+if ($rdResumed) {
+    [void][AtbP2PWindow]::ShowWindowAsync($rdWindow, 1)
+    [void][AtbP2PWindow]::SetForegroundWindow($rdWindow)
+}
+# Native --tray has its own per-session singleton and does not install a service.
+Start-Process -FilePath $rdExecutable -ArgumentList '--tray' -WorkingDirectory $rdRuntime | Out-Null
 $rdResult = [pscustomobject]@{
     version = $rdManifest.version
     pid = $rdProcess.Id
     filesVerified = @($rdManifest.files).Count
     patchedDllLoaded = $true
+    resumed = $rdResumed
     installedClientReplaced = $false
     realP2PVerified = $false
 }
-$rdResult | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'ATB-P2P-startup.json') -Encoding UTF8
+$rdResult | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $PackageDirectory 'ATB-P2P-startup.json') -Encoding UTF8
 $rdResult | ConvertTo-Json -Compress

@@ -51,18 +51,24 @@ def main():
             stage = Path(tmp)
             archive.extractall(stage)
             payload = stage / prefix.rstrip('/')
+            # Launcher fixes can wrap the already verified core without rebuilding it.
+            shutil.copyfile(root / 'atb/Start-ATB-RustDesk.ps1', payload / 'Start-ATB-RustDesk.ps1')
+            shutil.copyfile(root / 'atb/USER-GUIDE.md', payload / 'README.md')
             copying = args.makensis.resolve(strict=True).parent.parent / 'COPYING'
             shutil.copyfile(copying, payload / 'NSIS-LICENSE.txt')
             (payload / 'one-click-build.json').write_text(json.dumps({
                 'version': version, 'packagingCommit': revision,
                 'runtimeSourceCommit': manifest['sourceCommit'],
                 'originalZipSha256': digest(package),
+                'launcherSha256': digest(payload / 'Start-ATB-RustDesk.ps1'),
+                'launcherRevision': 2,
             }, indent=2) + '\n', encoding='utf-8')
             subprocess.run([
                 str(args.makensis.resolve()), '/V2',
                 f'/DOUTPUT_EXE={output}', f'/DPACKAGE_DIR={payload}',
                 f'/DCLIENT_VERSION={version}',
                 f'/DCLIENT_ICON={root / "flutter/windows/runner/resources/app_icon.ico"}',
+                f'/DLAUNCHER_SCRIPT={payload / "Start-ATB-RustDesk.ps1"}',
                 str(root / 'atb/windows/one-click.nsi'),
             ], check=True)
     print(json.dumps({'file': str(output), 'bytes': output.stat().st_size,

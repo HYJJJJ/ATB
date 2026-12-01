@@ -1,0 +1,21 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -1,6 +1,6 @@
+ [package]
+ name = "rustdesk"
+-version = "1.5.3"
++version = "1.5.3-atb.p2p1"
+ authors = ["rustdesk <info@rustdesk.com>"]
+ edition = "2021"
+ build= "build.rs"
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -7075,7 +7075,7 @@
+ 
+ [[package]]
+ name = "rustdesk"
+-version = "1.5.3"
++version = "1.5.3-atb.p2p1"
+ dependencies = [
+  "android-wakelock",
+  "android_logger",

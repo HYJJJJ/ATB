@@ -1,0 +1,415 @@
+{
+  "version": "1.5.3-atb.p2p1",
+  "upstreamCommit": "95cca3f661f635b3cc85c04935fe8d96d8f432ef",
+  "hbbCommonCommit": "fae47e024dd83cef6aaecde0aa7d11731df11649",
+  "bridgeArtifact": {
+    "id": 15352688211,
+    "commit": "e401af41a13ea6da05cf7315816611059c4561e2"
+  },
+  "rust": "1.90.0",
+  "vcpkgCommit": "9e593bb18ea69cc5095e012465dcd675a822ed0d",
+  "features": [
+    "flutter",
+    "hwcodec",
+    "vram"
+  ],
+  "validation": {
+    "selectorTests": 19,
+    "launcherTests": 4,
+    "nativeReleaseBuilt": true,
+    "exportsMatched": 346,
+    "dllSmokePassed": true,
+    "runnerVersionPassed": true,
+    "fullGuiVerified": false,
+    "realP2PVerified": true,
+    "realP2PTransport": "IPv6 UDP / KCP",
+    "realP2PVerifiedAt": "2026-12-01T14:59:49+08:00",
+    "nativeKcpLoopbackTests": 2,
+    "viewerDisplayedFpsVerified": false,
+    "endToEndLatencyVerified": false,
+    "audioVerified": false,
+    "ipv4UdpVerified": false
+  },
+  "files": [
+    {
+      "path": "data/app.so",
+      "sha256": "ec23b8ec501ac97a09193d5f802abb8f19808def7a87fe588e41965368528387"
+    },
+    {
+      "path": "data/flutter_assets/AssetManifest.bin",
+      "sha256": "5ff1849d2dfcedb6c994c116105f3b816559e3ce71bee1ec9aca3c265e2d4651"
+    },
+    {
+      "path": "data/flutter_assets/AssetManifest.json",
+      "sha256": "906376b04000dba1692eb097c3a0d8872f3174679ad633ae590bff62e87ca98a"
+    },
+    {
+      "path": "data/flutter_assets/assets/actions.svg",
+      "sha256": "ef6597b20e4578e8a6ddfe62f46a9681a8e4649b132f1f10f9fc5da15018a7c9"
+    },
+    {
+      "path": "data/flutter_assets/assets/actions_mobile.svg",
+      "sha256": "527c6a251e5053ace7e469d2b1080108448ade654a5641a3b8d4052df94a13cf"
+    },
+    {
+      "path": "data/flutter_assets/assets/address_book.ttf",
+      "sha256": "c725b18176aa78151e013222a9fc9c439a9a9106d6c061e8f617162a80a8b4f7"
+    },
+    {
+      "path": "data/flutter_assets/assets/android.svg",
+      "sha256": "3feb445086c26cc0db5153b5501bfa29d7824cb62f287f2217c51d728ce61522"
+    },
+    {
+      "path": "data/flutter_assets/assets/arrow.svg",
+      "sha256": "fe040cf78012f519f391e664c55cd3170be59575520995a4bc143d2943fb1d64"
+    },
+    {
+      "path": "data/flutter_assets/assets/auth-apple.svg",
+      "sha256": "98583b4cf0dc8afe3b5025fce65f261c2f01264afdbea19b591853e8e93d7fbe"
+    },
+    {
+      "path": "data/flutter_assets/assets/auth-auth0.svg",
+      "sha256": "65360327073579c1e72626b3dad257913c6653bfc82b1becddd5f49179fa511a"
+    },
+    {
+      "path": "data/flutter_assets/assets/auth-default.svg",
+      "sha256": "1e555baf5a32c88d5f1e47648c0fdae13e211e6a743632cd68256cd35aa259e2"
+    },
+    {
+      "path": "data/flutter_assets/assets/auth-facebook.svg",
+      "sha256": "7d05241541ea2ac9a918a5852ace86c06673d8aa54cc02a274c8bc5ff7efa715"
+    },
+    {
+      "path": "data/flutter_assets/assets/auth-github.svg",
+      "sha256": "699aae703998c04758bc8c90ed9e89baaf7cd3ce9b90f6b261cd18b2e9a0b32f"
+    },
+    {
+      "path": "data/flutter_assets/assets/auth-gitlab.svg",
+      "sha256": "976be154f07bed12377690ddfe734bf94ff01858f9ce28a0a526db7617130e5e"
+    },
+    {
+      "path": "data/flutter_assets/assets/auth-google.svg",
+      "sha256": "442e7678b4ba49a4261222bff05e52c9c892d4b37f5403c974f3ecf79007bc4b"
+    },
+    {
+      "path": "data/flutter_assets/assets/auth-microsoft.svg",
+      "sha256": "45bd7de758b979cb6b8735abb4d1ad8e5e3ed4f6c24a969d6b724fdc413cd1a7"
+    },
+    {
+      "path": "data/flutter_assets/assets/auth-okta.svg",
+      "sha256": "483911dd70639a6c5c20d7c44b26593a7032fd0c61c824646e5692b019d51fdb"
+    },
+    {
+      "path": "data/flutter_assets/assets/call_end.svg",
+      "sha256": "a9b2e7de60c87f5289db4eafe78e997a70d76d7a4245d2b2cfa7ccb7ae3605a0"
+    },
+    {
+      "path": "data/flutter_assets/assets/call_wait.svg",
+      "sha256": "b6bf409d50255048c0b8e73397190a222a6c26f32326ad654dbebb8794525fb4"
+    },
+    {
+      "path": "data/flutter_assets/assets/chat.svg",
+      "sha256": "b59da6aea860332acff94d1b630ee8cc8d2e67aef38227815879e64d7695d3de"
+    },
+    {
+      "path": "data/flutter_assets/assets/chat2.svg",
+      "sha256": "04095957aab18a9f44044ddb649444e2fdd9454bf07c79f87d47d3d7ce902033"
+    },
+    {
+      "path": "data/flutter_assets/assets/checkbox-outline.svg",
+      "sha256": "b8520bb0397257021199d933bee9e047cf35347fa56fe615cdfba201294f87c0"
+    },
+    {
+      "path": "data/flutter_assets/assets/chevron_up_chevron_down.svg",
+      "sha256": "5b5fd77cd98711d9a4815a761aabec5a97157e4d74eb2cfa61e3b72f527c252c"
+    },
+    {
+      "path": "data/flutter_assets/assets/close.svg",
+      "sha256": "19b67ad30d9024bf95714bba11576eb5a04b6950eb9760c987e4b2773e0544ac"
+    },
+    {
+      "path": "data/flutter_assets/assets/device_group.ttf",
+      "sha256": "757071e3671adac7f6fca290259e782ddaf8e5a8381cf14b6984b3f05c67412f"
+    },
+    {
+      "path": "data/flutter_assets/assets/display.svg",
+      "sha256": "e8cbf643fa4c34782a94f401504e77adf2610e0145b3c99013c3d69639aa07d5"
+    },
+    {
+      "path": "data/flutter_assets/assets/display_switcher.svg",
+      "sha256": "d3558a4f9d540c07521710faa03598b6be885ad15ce1375e4d349c8f69011c8a"
+    },
+    {
+      "path": "data/flutter_assets/assets/dots.svg",
+      "sha256": "a99cad2b4112f6c593657783b25abced982cce342866554cd8e37ffc364b50fb"
+    },
+    {
+      "path": "data/flutter_assets/assets/file.svg",
+      "sha256": "4a17002f83a6b30239f172f9d7d7c26e3c6ccfa029c22f11af020981a5f41291"
+    },
+    {
+      "path": "data/flutter_assets/assets/file_transfer.svg",
+      "sha256": "33f79b7d82b7c44a51791f942f12b754f7fdcbbfe6dbcc783af3ac55527edea0"
+    },
+    {
+      "path": "data/flutter_assets/assets/folder.svg",
+      "sha256": "6a1c84071c3d76e796e06909cb6e338e2d6c07e9784376289234f237711b8b8f"
+    },
+    {
+      "path": "data/flutter_assets/assets/folder_new.svg",
+      "sha256": "a8672a3dc43ca1db7b9889c6642e43a7bb818af908dda8754b509233003c39d8"
+    },
+    {
+      "path": "data/flutter_assets/assets/fullscreen.svg",
+      "sha256": "524bfa7c693571d43e298c9a63a1813a4302b9dd40ac34519479a09d21ed08e3"
+    },
+    {
+      "path": "data/flutter_assets/assets/fullscreen_exit.svg",
+      "sha256": "d06c8eb61ecb9b5ff1c1c91f3e29e9b00e812a131e0fd092be441de79c3b65c7"
+    },
+    {
+      "path": "data/flutter_assets/assets/gestures.ttf",
+      "sha256": "195ff53b2eff7718dbaa69e30685d63986d5a1ee6cf3de6090989d880f0e3c5c"
+    },
+    {
+      "path": "data/flutter_assets/assets/home.svg",
+      "sha256": "02de1b923b3ae4e15b9027db1db70c32717b72ce6c8b52c46e235df6a768d023"
+    },
+    {
+      "path": "data/flutter_assets/assets/icon.svg",
+      "sha256": "4d6ecc2b45571382576049095435f41576c02e895b8766ef3f300623c35b3488"
+    },
+    {
+      "path": "data/flutter_assets/assets/insecure.svg",
+      "sha256": "b25093ec9bf629995f2ed67603cf10dd98425a318b98c460b9be569aa71a8102"
+    },
+    {
+      "path": "data/flutter_assets/assets/insecure_relay.svg",
+      "sha256": "9cb9c44ff9b003bf0a8254c940eb8835846c977035129cc755704b6d5b3cae0b"
+    },
+    {
+      "path": "data/flutter_assets/assets/kb_layout_iso.svg",
+      "sha256": "fcd844ad1f7b360edef92f1f18a9dd42a87bf436c5a3e2d4d5bcc88bc2da638b"
+    },
+    {
+      "path": "data/flutter_assets/assets/kb_layout_not_iso.svg",
+      "sha256": "58ca6bbc9f5da46610f5ee7d948d6027458b8e1421422c9acfe43002cb50d513"
+    },
+    {
+      "path": "data/flutter_assets/assets/keyboard_mouse.svg",
+      "sha256": "926010c7049e648ae1c9f0cf87c8b5342da0f5f701db1420629fefdad1c073cf"
+    },
+    {
+      "path": "data/flutter_assets/assets/linux.svg",
+      "sha256": "ed618b2fc45b47cedd01d63ff3e725158f7287b163b1119cf4992fd524fc6dc4"
+    },
+    {
+      "path": "data/flutter_assets/assets/mac.svg",
+      "sha256": "99f529a74e1e8cb086cd338864dbe334a1fa758c5b53faeca2ebb3b57caeb1bf"
+    },
+    {
+      "path": "data/flutter_assets/assets/message_24dp_5F6368.svg",
+      "sha256": "11c36e1555a8f74aeca3de9d259122d51b6206b8ada4872e3259bcd8e6a994f2"
+    },
+    {
+      "path": "data/flutter_assets/assets/more.ttf",
+      "sha256": "54d71ef06045813df9227bd03e97a082c4bf22def1483e8dd5343391508d5740"
+    },
+    {
+      "path": "data/flutter_assets/assets/peer_searchbar.ttf",
+      "sha256": "28be41836cefbe1f6f59d2b17d58bd944923285e6c8b9e574e6ec7d7643873d9"
+    },
+    {
+      "path": "data/flutter_assets/assets/pinned.svg",
+      "sha256": "db10b9be0bd09d2a70ccabd1be2145d334ec2ccf135e10058f4e6a628b900c0d"
+    },
+    {
+      "path": "data/flutter_assets/assets/rec.svg",
+      "sha256": "7b8b348d37bc747db1b78f5ad1f312ac1ee2f7af7ebd9a10d05c41cd9eabcd18"
+    },
+    {
+      "path": "data/flutter_assets/assets/record_screen.svg",
+      "sha256": "4f8461b4811429f5080acfe3514f9c8cc75caa968e1ee29e5334eff3c6e575bd"
+    },
+    {
+      "path": "data/flutter_assets/assets/refresh.svg",
+      "sha256": "c82401190b54604d878b2c418e54d629369efe77b4ae5be0da76b02c0a541b65"
+    },
+    {
+      "path": "data/flutter_assets/assets/scam.png",
+      "sha256": "73b10db88c45da3604b2c10492d60452f8d4efcaaf31f953ccd9ee8ecaee0801"
+    },
+    {
+      "path": "data/flutter_assets/assets/screen.svg",
+      "sha256": "c25d47a1d34d258629d1826dba784ee6092b705cf328260afa44f4809f0df391"
+    },
+    {
+      "path": "data/flutter_assets/assets/search.svg",
+      "sha256": "b7868a196030ea2f7f15dc954057b57f3a80865a92432249505a059b31bbafb5"
+    },
+    {
+      "path": "data/flutter_assets/assets/secure.svg",
+      "sha256": "74082330afa95c3f2c1220efb7a38e420243c7b2cec97091073abe7e199cb2a9"
+    },
+    {
+      "path": "data/flutter_assets/assets/secure_relay.svg",
+      "sha256": "1d3be44539e7e1afb79f29359b9dd451e714fd94b9acc382997b749af156a213"
+    },
+    {
+      "path": "data/flutter_assets/assets/tabbar.ttf",
+      "sha256": "a17ca0a8f7d5aa5ea3f6380f3a282b98b3d66135bb0cee5d431082f560030db8"
+    },
+    {
+      "path": "data/flutter_assets/assets/transfer.svg",
+      "sha256": "b0668dbf64e68e88860032eb6510daf5018aef02138d4c13ce544b817fbdb689"
+    },
+    {
+      "path": "data/flutter_assets/assets/trash.svg",
+      "sha256": "cbd53c61f856910fb53b8e184f5aa72f6c356979c047578563461c4559ad6355"
+    },
+    {
+      "path": "data/flutter_assets/assets/unpinned.svg",
+      "sha256": "5a9e5eaf50ddb4505279fc6c89c9d63f623e5e7423cc40f7d088e2b36c3e4f4c"
+    },
+    {
+      "path": "data/flutter_assets/assets/voice_call.svg",
+      "sha256": "66678adc66d724ca25088ffea6508c5757b5a0012e39a78a45463cced52852c1"
+    },
+    {
+      "path": "data/flutter_assets/assets/voice_call_waiting.svg",
+      "sha256": "9fdc429170ecebd5f8aaafde07b20f5a63e9029164c8f857b51b32b39e3330e6"
+    },
+    {
+      "path": "data/flutter_assets/assets/win.svg",
+      "sha256": "0ef23580fc65eb8e151e0d2744db1525d8d54258fc5afc51e2719a7e2a5335f6"
+    },
+    {
+      "path": "data/flutter_assets/FontManifest.json",
+      "sha256": "068f1cc96816fab157a6813ce233731e46bf661ad84d0018381fb58b19396886"
+    },
+    {
+      "path": "data/flutter_assets/fonts/MaterialIcons-Regular.otf",
+      "sha256": "d9865b671a09d683d13a863089d8825e0f61a37696ce5d7d448bc8023aa62453"
+    },
+    {
+      "path": "data/flutter_assets/NOTICES.Z",
+      "sha256": "56bb1abf253bc3493ff8333a944d8f21e645ba6130a2b818b5f8ecb23a0b31c2"
+    },
+    {
+      "path": "data/flutter_assets/packages/dash_chat_2/assets/placeholder.png",
+      "sha256": "17e85113e43a4ddba198adf0bdc7502340765782c9d2f85c43e6516e9f395b64"
+    },
+    {
+      "path": "data/flutter_assets/packages/dash_chat_2/assets/profile_placeholder.png",
+      "sha256": "4064371da447aa1fa2d15b63b676bd4c8adf4db3f516f8ed604cc92dcddcb6ba"
+    },
+    {
+      "path": "data/flutter_assets/packages/flex_color_picker/assets/opacity.png",
+      "sha256": "8f40db314a0a7eab3ebc1817b78547496fbed922203783a1a8a4adb2afda0976"
+    },
+    {
+      "path": "data/flutter_assets/packages/wakelock_plus/assets/no_sleep.js",
+      "sha256": "dce4eef0b197b640ad6aaab2228ee1ee7dccf8bd6d6b5de5484dd1bd16430a78"
+    },
+    {
+      "path": "data/flutter_assets/packages/window_manager/images/ic_chrome_close.png",
+      "sha256": "70fe0130bbbd928d04cd33a49ecde422ec54fd748b7a4e983f4e31be6e73f5f5"
+    },
+    {
+      "path": "data/flutter_assets/packages/window_manager/images/ic_chrome_maximize.png",
+      "sha256": "93f2ed012ec01288b78ad4816ef254261e9ff25e8a9858359b45431c9a5de5f4"
+    },
+    {
+      "path": "data/flutter_assets/packages/window_manager/images/ic_chrome_minimize.png",
+      "sha256": "0976edbb9977136544af17de125f345a41065694de92036d9365817ea6d8f05a"
+    },
+    {
+      "path": "data/flutter_assets/packages/window_manager/images/ic_chrome_unmaximize.png",
+      "sha256": "3d375930c514ec2ebc0603ad1e1398b4daf458951042a97232d16f17e1c9603b"
+    },
+    {
+      "path": "data/flutter_assets/shaders/ink_sparkle.frag",
+      "sha256": "3aa09424d1dc391fd59a9735efe986ff43302b5e5bc310926afe11c68626c3b2"
+    },
+    {
+      "path": "data/icudtl.dat",
+      "sha256": "c12537022ef818991a7bfed41a76d8d6ae962ffbc0e6511ac762a5d0845e7f7c"
+    },
+    {
+      "path": "desktop_drop_plugin.dll",
+      "sha256": "b49a37e1338d5c3454259b65cc65c0aec0129e8cc6111019706f2fcfb505cc88"
+    },
+    {
+      "path": "desktop_multi_window_plugin.dll",
+      "sha256": "edaacf27913fb1b25fe936cc27402f9e99294dcfebad0bc05599892810079747"
+    },
+    {
+      "path": "dylib_virtual_display.dll",
+      "sha256": "e14c7869a71595dd6f78344444fbd139cbddeb8d1b89373dcff59dd2e1622404"
+    },
+    {
+      "path": "file_selector_windows_plugin.dll",
+      "sha256": "aa3e9967cd608b5981a03ed5e54bf3bec4f02437f13f2d8a8269d70b30c6d004"
+    },
+    {
+      "path": "flutter_custom_cursor_plugin.dll",
+      "sha256": "8598241650057a40ce181f2c5ccdee0fd7b459758f122289a2e755a8c86d601f"
+    },
+    {
+      "path": "flutter_gpu_texture_renderer_plugin.dll",
+      "sha256": "f1988cb2908d42ae459b2425edd6d24d379f4be78e70b1a83eef5a8fbf762420"
+    },
+    {
+      "path": "flutter_windows.dll",
+      "sha256": "de67ca5cf8d9fb8f5ddf648ad0b176df92f3d997061000db5dbdcb7ce2991fe7"
+    },
+    {
+      "path": "librustdesk.dll",
+      "sha256": "e9415bc16610ee26fc7905677c675dcdd8319149238c61ecd3c91be25a46d24f"
+    },
+    {
+      "path": "meta.toml",
+      "sha256": "6f9a35e0f063a91730b63ae3620b2ad24cd6f13a2fb8a450a1b634cb428f5cdf"
+    },
+    {
+      "path": "printer_driver_adapter.dll",
+      "sha256": "dab08b98c197a90ab8d39df7d274f11c804342a894573b51571802d61f9bb2ed"
+    },
+    {
+      "path": "RuntimeBroker_rustdesk.exe",
+      "sha256": "ea91cd0634c69789b68770311b4e892010fe9e37d16c15fd33c461a04cebe4e3"
+    },
+    {
+      "path": "rustdesk.exe",
+      "sha256": "34170d41670e8c3f8824d8c3cd7de5388cc547205fe696021bde528933b3c21d"
+    },
+    {
+      "path": "screen_retriever_plugin.dll",
+      "sha256": "c04dad5c4daf2d379e53bc3dfd59a6a76e78da2982f31519b9b2424746aab679"
+    },
+    {
+      "path": "texture_rgba_renderer_plugin.dll",
+      "sha256": "b8115b87fb4e4cbacd7e5f65ed306b589a701c56600722d3ce1302e98f78f09d"
+    },
+    {
+      "path": "uni_links_desktop_plugin.dll",
+      "sha256": "2cf5e703a420b80ea12352ca861d7b0a03264735eb0ed934d3a0113212a44215"
+    },
+    {
+      "path": "url_launcher_windows_plugin.dll",
+      "sha256": "56f674853cf536cc6521aec24b116611de94ed5e1d9f46b206a7281b2a3e7c13"
+    },
+    {
+      "path": "window_manager_plugin.dll",
+      "sha256": "41069c6f49ed06c2ca5993ce904aef8310c226709a24c65a01b22598413bd62a"
+    },
+    {
+      "path": "window_size_plugin.dll",
+      "sha256": "c45632810720725cfeafbf3cc80efdf7d8489e7c350e39a3b16f10aa66a5fc60"
+    },
+    {
+      "path": "WindowInjection.dll",
+      "sha256": "64695799f9e8635a3443109cb499d96db9763e793f0af83d9fa78fbed75ff9c9"
+    }
+  ]
+}

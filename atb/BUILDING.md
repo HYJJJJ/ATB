@@ -1,0 +1,56 @@
+# 构建与来源
+
+## 固定来源
+
+| 组件 | 固定版本 / 提交 |
+| --- | --- |
+| RustDesk 客户端源码 | `95cca3f661f635b3cc85c04935fe8d96d8f432ef` |
+| hbb_common | `fae47e024dd83cef6aaecde0aa7d11731df11649`，完整放入 `libs/hbb_common` |
+| Rust / Cargo | 1.90.0，Windows x64 MSVC |
+| vcpkg | `9e593bb18ea69cc5095e012465dcd675a822ed0d` |
+| C++ 工具链 | Visual Studio 2022 C++、LLVM / libclang 17.0.3 |
+| 功能 | `flutter,hwcodec,vram` |
+| Flutter Rust Bridge | 1.80.1，生成源码已包含 |
+
+RustDesk 原始源码 SHA256：`329aea9de707b3a8ed82167753997abc380b5fec45e3c11a338dbebfbdf484c6`。
+hbb_common 原始源码 SHA256：`25dde1ec04632a88b91218d362d45e4bbc89c1bfb1fe235b0534d66e249fe2f5`。
+
+桥接生成文件来自上游工作流 artifact `15352688211`，提交 `e401af41a13ea6da05cf7315816611059c4561e2`；归档 SHA256 `ba0ade77a8e3f7def0b1fa89e2c9325b0355293283d9cd344a7524159fc80446`。该生成物与固定客户端源码不是同一提交，已核对相关 FFI 接口并补回遗漏的同步 SELinux 查询导出。对应生成源码随本分支提供，不需要重新运行 codegen。
+
+## 构建 Windows 核心
+
+1. 安装 Rust 1.90.0、Visual Studio 2022 的 C++ 组件，以及 libclang 17.0.3。
+2. 将 vcpkg 切到上表提交，按根目录 `vcpkg.json` 安装依赖；使用 `x64-windows-static` target / host triplet、`res/vcpkg` 中的 overlay ports / triplets。
+3. 在 x64 Native Tools 开发终端中配置环境，路径按本机安装位置填写：
+
+```powershell
+$env:VCPKG_ROOT = 'D:\tools\vcpkg'
+$env:VCPKG_INSTALLED_ROOT = "$env:VCPKG_ROOT\installed"
+$env:LIBCLANG_PATH = 'D:\tools\LLVM\bin'
+cargo build --locked --release --lib --features flutter,hwcodec,vram --target x86_64-pc-windows-msvc
+```
+
+产物为 `target/x86_64-pc-windows-msvc/release/librustdesk.dll`。完整 Flutter 界面构建方式见 `README.upstream.md` 和 `atb/upstream-workflows/` 的固定上游流程。
+
+本次 Windows 发行复用官方 `1.5.3+71` 的原生运行器和 Flutter 资源，仅重编 Rust 核心；并非本分支重新构建整个 Flutter UI。资源的逐文件摘要见 `atb/runtime-reference.json`。对应 Flutter UI、原生运行器源码均在本分支；运行时第三方许可见包中 `client/data/flutter_assets/NOTICES.Z`。
+
+## 测试
+
+运行实际源码内的选择器优先窗口和原生 UDP/KCP 回环测试：
+
+```powershell
+cargo test --locked --release --lib --features flutter,hwcodec,vram --target x86_64-pc-windows-msvc webrtc_race_tests
+cargo test --locked --release --lib --features flutter,hwcodec,vram --target x86_64-pc-windows-msvc kcp_stream::tests
+```
+
+`atb/test/client-race.rs` 与 `atb/tools/verify-client-race.py` 保留提取真实两层选择器的七项缺陷回归。脚本需未修改的固定原始 `client.rs`、依赖锁文件、新输出目录，以及本分支 `atb/patches/client-p2p-preference-1.5.3.patch.txt`；使用 Rustup 1.90.0 和已缓存的依赖运行。补丁后三项原版失败均通过，连同上游优先窗口测试共 19 项。它是定时 future 回归，不能代替两台设备公网媒体验收。
+
+## 打包
+
+在干净的已提交源码目录中，把上述 DLL 和通过参考摘要校验的官方运行资源交给：
+
+```powershell
+python atb/tools/package-windows.py --runtime 'D:\official-runtime' --dll 'target\x86_64-pc-windows-msvc\release\librustdesk.dll' --output 'D:\releases\new-release'
+```
+
+输出目录必须不存在。脚本只复制公开参考清单中的运行文件，生成版本 / 源码提交 / 逐文件摘要；不会复制用户配置、服务凭据或日志。重新编译的 DLL 摘要可以因环境或构建时间变化，包会记录其实际摘要；本次正式资产使用已实机验证的原始补丁 DLL。

@@ -21,10 +21,12 @@
 
 ## 开始使用
 
-1. 在 Release 中下载 `ATB-RustDesk-1.5.3-atb.p2p1-Windows-x64.zip`，完整解压。
-2. 在**发起远控的电脑**从托盘退出旧 RustDesk 窗口，然后双击 `Start-ATB-RustDesk.cmd`。
+1. 在 Release 中下载 `ATB-RustDesk-1.5.3-atb.p2p1-Windows-x64.exe`。
+2. 在**发起远控的电脑**从托盘退出旧 RustDesk 窗口，然后双击 EXE，自动展开并启动，无需命令行。
 3. 首次使用时填写自己的 ID 服务器、中继服务器和 Key；启用 UDP 打洞、IPv6 P2P，关闭强制中继。
 4. 按原设备 ID 和密码连接。被控电脑保持原 RustDesk 服务运行。
+
+EXE 无需管理员权限，运行文件放在当前用户的 `%LOCALAPPDATA%\ATB\RustDesk\1.5.3-atb.p2p1`，以后继续双击下载的 EXE 即可。也可下载原有 ZIP，解压后双击 `Start-ATB-RustDesk.cmd`。两种包使用相同的远控核心。
 
 服务器配置不内置在公开包中。自建服务也需支持客户端的 UDP / IPv6 候选信令；本次实机使用的 OSS 服务端兼容补丁位于 `atb/server/`。客户端不能代替服务商 NAT 映射或让任意网络必然直连。
 

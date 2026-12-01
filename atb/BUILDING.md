@@ -54,3 +54,17 @@ python atb/tools/package-windows.py --runtime 'D:\official-runtime' --dll 'targe
 ```
 
 输出目录必须不存在。脚本只复制公开参考清单中的运行文件，生成版本 / 源码提交 / 逐文件摘要；不会复制用户配置、服务凭据或日志。重新编译的 DLL 摘要可以因环境或构建时间变化，包会记录其实际摘要；本次正式资产使用已实机验证的原始补丁 DLL。
+
+## 单文件一键 EXE
+
+在已提交的干净源码中，用 NSIS 3（本次使用 3.04 / electron-builder 分发 3.0.4.1）的 `Bin/makensis.exe` 封装已核验的 Windows ZIP：
+
+```powershell
+python atb/tools/package-one-click.py --package 'D:\releases\ATB-RustDesk-1.5.3-atb.p2p1-Windows-x64.zip' --package-sha256 '9d1dec975f722d28ea4731250359930abc0f0141efeceef497d60dca6cf8db40' --makensis 'D:\tools\nsis\Bin\makensis.exe' --output 'D:\releases\ATB-RustDesk-1.5.3-atb.p2p1-Windows-x64.exe'
+```
+
+构建器检查 ZIP 整体摘要、完整的公开文件白名单及 95 项运行文件摘要，将原包与 NSIS 许可放进 EXE；不重编远控核心。双击后在当前用户 LocalAppData 展开，隐藏调用既有 PowerShell 校验启动器，错误弹窗显示。NSIS 封装源码在 `atb/windows/one-click.nsi`。
+
+构建验证可运行 EXE 的 `/CHECKONLY` 模式：仅展开并运行原启动器的校验分支，不打开客户端。若指定 NSIS `/D=` 测试目录，它必须放在命令行末尾，路径不用引号。这是开发者验收选项，普通用户只需双击 EXE。
+
+补充 EXE 的 `one-click-build.json` 分别记录打包提交与原核心源码提交。当前 Release 原标签和原 ZIP 保持；新增的完整 `-exe-source.zip` 提供该打包提交全部源码，清单分别标明两者，不能将打包提交误称为重编核心。

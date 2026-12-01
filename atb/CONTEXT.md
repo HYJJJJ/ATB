@@ -4,7 +4,7 @@
 
 当前核心版本：1.5.3-atb.p2p1。上游95cca3f、hbb_common fae47e0、生成桥来源及工具链详见 BUILDING.md。公共库已完整放在libs/hbb_common，生成桥已加入源码，不依赖本机未公开文件。
 
-用户追加单文件EXE交付：新增atb/windows/one-click.nsi与tools/package-one-click.py，严格核验原公开ZIP再封装；普通双击在用户LocalAppData展开、隐藏调用既有校验启动器，失败弹窗，旧窗口存在时提示退出，保留原服务。开发构建已在中文/空格路径通过实际/CHECKONLY及95运行文件摘要；正式提交后构建/验收/上传。以补充-exe-source.zip提供该打包提交的完整源码，并在同一Release更新清单/校验和；原核心、原ZIP及既有标签保持，具体资产以Release为准。
+2026-12-01用户追加的单文件EXE已补充发布到原正式Release：新增atb/windows/one-click.nsi与tools/package-one-click.py，严格核验原公开ZIP再封装；普通双击在用户LocalAppData展开、隐藏调用既有校验启动器，失败弹窗，旧窗口存在时提示退出，保留原服务。打包提交3467784b81a7e64a3a8634542fd1009f733107e7，EXE 23,439,829字节/SHA256 10068f4b5087ab0cebce4ccf7a244851d218e4e7a742b2dcb59a82410a4748e7。正式EXE在中文/空格路径实际/CHECKONLY、95运行文件摘要、版本及展开DLL实载通过；完整-exe-source.zip的1164项源码与打包提交逐字节匹配。Release六项资产大小/服务器SHA256均核对通过，清单单独标明packagingCommit；原核心、原ZIP及既有标签保持，平台latest仍v0.8.0。未重新做GUI/公网验收，具体资产以Release为准。
 
 用户要求保留原生关闭行为：本次不修改Flutter/核心/窗口生命周期；核对tabbar_widget.dart的主窗口onWindowClose调用windowManager.hide()，客户端后台保留，最小化另调用原生逻辑。既有托盘和远控会话窗口行为保持；没有为本次验收关闭现用远控窗口。
 

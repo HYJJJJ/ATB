@@ -15,6 +15,39 @@ import { credentialKey, isCredentialKeySegment } from '@deepseek-ai/dsh-credenti
 export const name='atb-native';
 export const inject=['llm','tools','webServer','connection','sessionController','systemPrompt','settingsController','credentialsController','sessionQuery','workspaceRegistry','agentPresets','sessionPersistence','sessions','agentDefaultModel','agents','workspaceFiles'];
 export async function apply(ctx){
+  // The SDK can resolve its initial model while the plugin awaits settings or
+  // workspace migration. Register the selected legacy provider before yielding.
+  const endpoint=process.env.ATB_DSH_BRIDGE,token=process.env.ATB_DSH_TOKEN;
+  const budgets=new Map(),legacy=process.env.ATB_DSH_MODEL_SOURCE==='atb';
+  const call=async(route,body,signal)=>{
+    const response=await fetch(endpoint+route,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body),signal});
+    if(!response.ok)throw Error((await response.json().catch(()=>({}))).error||'ATB 服务连接失败');
+    return response;
+  };
+  class Adapter extends LlmAdapter{
+    providerInfo(provider){return {id:provider,name:'ATB 对话模型'};}
+    providerRetryPolicy(){return resolveRetryPolicy({mode:'normal',maxRetries:0},'ATB');}
+    async listModels(provider){const response=await call('/models',{});return (await response.json()).models.map(model=>({provider,...model}));}
+    async resolveModel(provider,id,signal){const models=await this.listModels(provider);return {...(models.find(model=>model.id===id)||{provider,id,name:id}),context:{contextWindow:65536}};}
+    async *stream(options){
+      const latest=options.messages?.findLast(message=>message.role==='user'&&['user','schedule'].includes(message.source?.kind));
+      let budget=budgets.get(options.sessionId);
+      if(!options.purpose&&(!budget||budget.userId!==latest?.id)){budget={userId:latest?.id,used:0,limit:options.tools?.some(tool=>tool.name==='desktop_interact')?12:6,allowed:new Map(),seen:new Set()};budgets.set(options.sessionId,budget);}
+      let hostPolicy=false;if(budget&&!options.purpose)budget.allowed=new Map();
+      const response=await call('/model',{...options,signal:undefined,atbToolCount:budget?.used||0},options.signal);
+      const decoder=new TextDecoder();let buffer='';
+      for await(const part of response.body){
+        buffer+=decoder.decode(part,{stream:true});
+        let line;while((line=buffer.indexOf('\n'))>=0){const row=buffer.slice(0,line);buffer=buffer.slice(line+1);if(!row)continue;const chunk=JSON.parse(row);if(chunk.type==='bridge-error')throw Error(chunk.error);
+          if(chunk.type==='atb-tool-policy'){hostPolicy=true;if(budget){budget.limit=chunk.limit;budget.allowed=new Map(chunk.allowed.map(call=>[call.id,call.name]));}continue;}
+          if(!hostPolicy&&budget&&chunk.type==='block-end'&&chunk.block.type==='tool-call')budget.allowed.set(chunk.block.id,chunk.block.name);
+          yield chunk;
+        }
+      }
+      buffer+=decoder.decode();if(buffer.trim())throw Error('ATB 模型响应不完整');
+    }
+  }
+  if(legacy)ctx.llm.registerAdapter(['atb'],new Adapter());
   confineWorkspaceFiles(ctx.workspaceFiles);
   ctx.systemPrompt.section({name:'atb:image-presentation',order:ctx.systemPrompt.getSectionOrder('DELIVERABLE_FILE_REFERENCES')+1,text:imagePresentationInstructions});
   const modelDefault=installModelDefault(ctx);await modelDefault.ready;
@@ -23,8 +56,6 @@ export async function apply(ctx){
   // Do not resolve the creator preset here: its schedule tools depend on the
   // scheduler that is deliberately waiting for this plugin's ready service.
   const creatorMigration=await migrateCreatorSessions(ctx);
-  const endpoint=process.env.ATB_DSH_BRIDGE,token=process.env.ATB_DSH_TOKEN;
-  const budgets=new Map(),legacy=process.env.ATB_DSH_MODEL_SOURCE==='atb';
   // DSH deliberately disables a blank conversation's composer without a
   // registered workspace. SDK cwd alone does not register or attach one.
   const workspace=await ctx.workspaceRegistry.create(process.cwd(),'小鲸鱼');
@@ -54,11 +85,6 @@ export async function apply(ctx){
     if(!budget||!root||(!exec.parent&&root!==exec.name)||budget.seen.has(exec.callId)||budget.used>=budget.limit)return '本轮查询预算已用完，此批额外工具未执行。请根据已有结果回答。';
     budget.seen.add(exec.callId);budget.used++;
   });
-  const call=async(route,body,signal)=>{
-    const response=await fetch(endpoint+route,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body),signal});
-    if(!response.ok)throw Error((await response.json().catch(()=>({}))).error||'ATB 服务连接失败');
-    return response;
-  };
   const sessionTrash=await installSessionTrash(ctx,{changed:async sessionId=>(await call('/observe',{type:'session-trash',sessionId})).json()});
   registerSessionTrashRoute(ctx,sessionTrash);
   ctx.on('tools/execute',async(exec,next)=>{
@@ -69,30 +95,6 @@ export async function apply(ctx){
     }
     exec.signal.throwIfAborted();return next();
   });
-  class Adapter extends LlmAdapter{
-    providerInfo(provider){return {id:provider,name:'ATB 对话模型'};}
-    providerRetryPolicy(){return resolveRetryPolicy({mode:'normal',maxRetries:0},'ATB');}
-    async listModels(provider){const response=await call('/models',{});return (await response.json()).models.map(model=>({provider,...model}));}
-    async resolveModel(provider,id,signal){const models=await this.listModels(provider);return {...(models.find(model=>model.id===id)||{provider,id,name:id}),context:{contextWindow:65536}};}
-    async *stream(options){
-      const latest=options.messages?.findLast(message=>message.role==='user'&&['user','schedule'].includes(message.source?.kind));
-      let budget=budgets.get(options.sessionId);
-      if(!options.purpose&&(!budget||budget.userId!==latest?.id)){budget={userId:latest?.id,used:0,limit:options.tools?.some(tool=>tool.name==='desktop_interact')?12:6,allowed:new Map(),seen:new Set()};budgets.set(options.sessionId,budget);}
-      let hostPolicy=false;if(budget&&!options.purpose)budget.allowed=new Map();
-      const response=await call('/model',{...options,signal:undefined,atbToolCount:budget?.used||0},options.signal);
-      const decoder=new TextDecoder();let buffer='';
-      for await(const part of response.body){
-        buffer+=decoder.decode(part,{stream:true});
-        let line;while((line=buffer.indexOf('\n'))>=0){const row=buffer.slice(0,line);buffer=buffer.slice(line+1);if(!row)continue;const chunk=JSON.parse(row);if(chunk.type==='bridge-error')throw Error(chunk.error);
-          if(chunk.type==='atb-tool-policy'){hostPolicy=true;if(budget){budget.limit=chunk.limit;budget.allowed=new Map(chunk.allowed.map(call=>[call.id,call.name]));}continue;}
-          if(!hostPolicy&&budget&&chunk.type==='block-end'&&chunk.block.type==='tool-call')budget.allowed.set(chunk.block.id,chunk.block.name);
-          yield chunk;
-        }
-      }
-      buffer+=decoder.decode();if(buffer.trim())throw Error('ATB 模型响应不完整');
-    }
-  }
-  if(legacy)ctx.llm.registerAdapter(['atb'],new Adapter());
   if(!legacy){
     const claimed=new WeakMap();
     ctx.on('agent/inbox/claimed',({agent,message,turn})=>{if(message.role==='user'&&['user','schedule'].includes(message.source?.kind))claimed.set(agent,{message,turn});});

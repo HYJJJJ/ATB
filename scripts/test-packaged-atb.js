@@ -167,6 +167,15 @@ for (const variant of ['full', 'core']) {
       await page.locator('#native-submit').click();
       await page.locator('#native-frame:not([hidden])').waitFor({timeout:90000});
       const frame=page.frameLocator('#native-frame');
+      // A fresh official profile opens its onboarding and optional settings
+      // before the ATB workspace. Follow the actual first-user workflow.
+      const continueButton=frame.getByRole('button',{name:/^(继续|Continue)$/});
+      await Promise.race([continueButton.waitFor({timeout:90000}),frame.locator('.planet-surface').waitFor({timeout:90000})]);
+      if(await continueButton.isVisible())await continueButton.click();
+      const closeSettings=frame.getByRole('dialog').getByRole('button',{name:/^(关闭|Close)$/});
+      if(await closeSettings.isVisible())await closeSettings.click();
+      const workspaceEntry=frame.getByText('ATB',{exact:true});
+      if(await workspaceEntry.isVisible())await workspaceEntry.click();
       await frame.locator('.planet-surface').waitFor({timeout:90000});
       const modules=await page.evaluate(()=>fetch('/api/platform/modules').then(r=>r.json()));
       assert.deepEqual(modules.modules.map(m=>m.id).sort(),fullModuleIds);
@@ -176,7 +185,7 @@ for (const variant of ['full', 'core']) {
       assert.equal(status.portable,true);assert.equal(status.version,'1.5.3-atb.p2p1');
       await page.screenshot({path:path.join(results,'full-native.png')});
       report.native={passed:true,checks:['packaged default native entry','empty-data dependency preparation','fresh account and real DSH earth workspace','four modules','market and pet compiled','bundled RustDesk selected']};
-    }finally{await writeFile(path.join(results,'native-startup.log'),log.join(''));}
+    }catch(error){await page.screenshot({path:path.join(results,'native-failure.png')}).catch(()=>{});await writeFile(path.join(results,'native-failure.html'),await page.content().catch(()=>''));throw error;}finally{await writeFile(path.join(results,'native-startup.log'),log.join(''));}
   }finally{await app?.close();await rm(directory,{recursive:true,force:true,maxRetries:10,retryDelay:300});}
 }
 report.passed = true;

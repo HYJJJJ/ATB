@@ -7,9 +7,9 @@ const visionFiles = new Set(['face-api.min.js', 'tiny_face_detector_model-weight
 
 export async function createModule(context) {
   context = { ...context, companionFeed: context.companionFeed || createCompanionFeed({ request: context.companionRequest }) };
-  const handle = await createAssistantRoutes(context);
+  const handle = await createAssistantRoutes({...context,request:context.assistantRequest||context.request});
   const companion = createCompanionFeedRoutes(context);
-  return { async handle(req, res, pathname, config) {
+  return { nativeFrameOrigin:req=>handle.nativeFrameOrigin?.(req), async handle(req, res, pathname, config) {
     if (await companion(req, res, pathname)) return true;
     if (pathname.startsWith('/modules/assistant/vision/')) {
       const filename = pathname.slice('/modules/assistant/vision/'.length);

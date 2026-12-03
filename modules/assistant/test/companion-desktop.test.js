@@ -4,7 +4,7 @@ const require=createRequire(import.meta.url);
 async function layoutFixture(t, preferences = { anchor:{x:400,y:400} }, displays = [
  {id:1,bounds:{x:0,y:0,width:1280,height:900},workArea:{x:0,y:0,width:1280,height:860}},
  {id:2,bounds:{x:-1280,y:-200,width:1280,height:900},workArea:{x:-1280,y:-200,width:1280,height:860}},
-]) {
+], controllerOnly=false) {
  const directory=await mkdtemp(path.join(tmpdir(),'atb-companion-layout-'));
  const file=path.join(directory,'data/platform/desktop-companion.json');await mkdir(path.dirname(file),{recursive:true});await writeFile(file,JSON.stringify(preferences));
  const handlers=new Map(),windows=[],events=[];let cursor={x:400,y:400};
@@ -13,11 +13,18 @@ async function layoutFixture(t, preferences = { anchor:{x:400,y:400} }, displays
   loadURL(url){this.url=url;return Promise.resolve();}isDestroyed(){return this.destroyed;}setAlwaysOnTop(){}setVisibleOnAllWorkspaces(){}setIgnoreMouseEvents(){}showInactive(){}hide(){}setBounds(bounds){this.bounds={...bounds};}getBounds(){return {...this.bounds};}destroy(){this.destroyed=true;this.emit('closed');}
  }
  const screen=new EventEmitter();Object.assign(screen,{getPrimaryDisplay:()=>displays[0],getAllDisplays:()=>displays,getCursorScreenPoint:()=>({...cursor}),getDisplayNearestPoint(point){return displays.find(display=>point.x>=display.bounds.x&&point.x<display.bounds.x+display.bounds.width&&point.y>=display.bounds.y&&point.y<display.bounds.y+display.bounds.height)||displays[0];},getDisplayMatching:()=>displays[0]});
- const widget=require('../desktop/companion.cjs').createCompanionDesktop({dataRoot:directory,services:()=>({local:{origin:'https://localhost:8443'}}),electron:{BrowserWindow:Window,screen,ipcMain:{handle:(name,handler)=>handlers.set(name,handler),removeHandler:name=>handlers.delete(name)}},suspend:async()=>{}});
+ const widget=require('../desktop/companion.cjs').createCompanionDesktop({dataRoot:directory,controllerOnly,services:()=>({local:{origin:'https://localhost:8443'}}),electron:{BrowserWindow:Window,screen,ipcMain:{handle:(name,handler)=>handlers.set(name,handler),removeHandler:name=>handlers.delete(name)}},suspend:async()=>{}});
  t.after(async()=>{await widget.close();await rm(directory,{recursive:true,force:true});});await widget.invoke(1,{action:'start'});
+ assert.equal(windows.length,1,'native hidden controller must exist to synchronize a disabled preference');
  const win=windows[0],event={sender:win.webContents,senderFrame:win.webContents.mainFrame};
  return {win,widget,events,screen,file,cursor(point){cursor=point;},call:(action,options={})=>handlers.get('atb:companion')(event,{action,options})};
 }
+
+test('native hidden controller starts even when the old companion preference is disabled',async t=>{
+ const fixture=await layoutFixture(t,{enabled:false},undefined,true);
+ const settings=await fixture.call('settings');assert.equal(settings.controllerOnly,true);assert.equal(settings.enabled,false);
+ fixture.win.emit('ready-to-show');assert.equal(fixture.events.some(event=>event.type==='settings'&&event.settings.enabled===false),true);
+});
 
 test('native window blur dismisses the widget menu',async t=>{
  const fixture=await layoutFixture(t);fixture.win.emit('blur');assert.deepEqual(fixture.events.at(-1),{type:'dismiss-menu'});
@@ -98,4 +105,36 @@ test('companion cleanup failure cannot skip background cleanup',async()=>{
  const events=[],commonjs={exports:{}};
  const source=await readFile(new URL('../desktop/index.cjs',import.meta.url),'utf8');vm.runInNewContext(source,{module:commonjs,require:name=>name==='node:path'?require(name):name==='./companion.cjs'?{createCompanionDesktop:()=>({invoke:async()=>{},close:async()=>{events.push('companion');throw Error('corrupt preferences')}})}:{createPresenceDesktop:()=>({invoke:async()=>{},close:()=>events.push('presence')})}});
  const module=commonjs.exports.createDesktopModule({dataRoot:'fixture',services:()=>({})});await module.handlers.companion(1,{action:'settings'});await module.handlers.presence(1,{action:'status'});await assert.rejects(module.close(),/corrupt/);assert.deepEqual(events,['companion','presence']);
+});
+
+test('native HTTP speech participates in desktop voice arbitration until stopped or suspended',async()=>{
+ const commonjs={exports:{}};let host;const commands=[];
+ const source=await readFile(new URL('../desktop/index.cjs',import.meta.url),'utf8');
+ vm.runInNewContext(source,{module:commonjs,require:name=>name==='node:path'?require(name):name==='./companion.cjs'?{createCompanionDesktop:options=>{host=options;return {invoke:async()=>({ok:true}),close:async()=>{}};}}:{createPresenceDesktop:()=>({invoke:async()=>{},close:async()=>{}})}});
+ const module=commonjs.exports.createDesktopModule({dataRoot:'fixture',services:()=>({}),commandAssistant:command=>{commands.push(command.action);return true;}});
+ await module.handlers.companion(1,{action:'event',event:{type:'state',active:true,nativeForeground:true}});
+ assert.equal(host.isBusy(2),true,'widget must not start a second voice lease');
+ assert.equal(host.toggleForeground(2),true,'widget click forwards to the native shell');
+ assert.deepEqual(commands,['toggleVoice']);
+ assert.equal(host.toggleForeground(1),false,'same owner does not forward to itself');
+ await module.handlers.companion(1,{action:'event',event:{type:'state',active:false,nativeForeground:true}});
+ assert.equal(host.isBusy(2),false);assert.equal(host.toggleForeground(2),false);
+ await module.handlers.companion(1,{action:'event',event:{type:'state',active:true,nativeForeground:true}});
+ await module.suspend(1);assert.equal(host.isBusy(2),false);assert.equal(host.toggleForeground(2),false);
+ await module.close();
+});
+
+test('stopping native speech suppresses a pending active notification',async()=>{
+ const commonjs={exports:{}},states=[];let releasePause,enteredPause;
+ const paused=new Promise(resolve=>{enteredPause=resolve;}),waiting=new Promise(resolve=>{releasePause=resolve;});
+ const source=await readFile(new URL('../desktop/index.cjs',import.meta.url),'utf8');
+ vm.runInNewContext(source,{module:commonjs,require:name=>name==='node:path'?require(name):name==='./companion.cjs'?{createCompanionDesktop:()=>({invoke:async(_owner,options)=>{if(options.event)states.push(options.event.active);},close:async()=>{}})}:{createPresenceDesktop:()=>({invoke:async()=>{},pause:async()=>{enteredPause();await waiting;},close:async()=>{}})}});
+ const module=commonjs.exports.createDesktopModule({dataRoot:'fixture',services:()=>({})});
+ await module.handlers.presence(1,{action:'status'});
+ const active=module.handlers.companion(1,{action:'event',event:{type:'state',active:true,nativeForeground:true}});
+ await paused;
+ await module.handlers.companion(1,{action:'event',event:{type:'state',active:false,nativeForeground:true}});
+ releasePause();await active;
+ assert.deepEqual(states,[false],'late active state must not resurrect widget speech after stop');
+ await module.close();
 });

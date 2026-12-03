@@ -1,0 +1,5 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DeepSeek</title><link rel="stylesheet" href="/modules/assistant/native.css"></head>
+<body><header class="native-caption"><span id="native-status" role="status">正在连接助手</span><nav><button type="button" id="native-logout" hidden>退出登录</button></nav></header>
+<main><section id="native-auth" class="native-auth" hidden><h1 id="native-auth-title">登录 ATB</h1><p>小鲸鱼、语音与插件共用同一个会话</p><form id="native-login"><label>账号<input name="username" autocomplete="username" required maxlength="80"></label><label>密码<input name="password" type="password" autocomplete="current-password" required maxlength="128"></label><button type="submit" id="native-submit">登录</button></form></section><p id="native-error" role="alert" hidden></p><iframe id="native-frame" allow="camera; microphone" title="ATB 原生智能助手" hidden></iframe></main>
+<script type="module" src="/ui.js"></script><script type="module" src="/modules/assistant/native.js"></script></body></html>

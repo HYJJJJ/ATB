@@ -29,7 +29,7 @@ test('cancelled desktop navigation cannot pass a pending leave confirmation',asy
   const source=await readFile(new URL('../../../desktop/main.cjs',import.meta.url),'utf8');
   const start=source.indexOf('async function navigateDesktop('),end=source.indexOf('\nasync function openWindow()',start);
   let begin,release,loads=0;const entered=new Promise(resolve=>begin=resolve),held=new Promise(resolve=>release=resolve),abort=new AbortController();
-  const sandbox={localService:{origin:'https://fixture.example'},window:{isDestroyed:()=>false,loadURL:async()=>loads++},quitting:false,connectionTask:null,showMain:()=>{},confirmViewerLeave:async()=>{begin();await held;return true;},finishViewer:async()=>{},pageMode:'viewer'};
+  const sandbox={process:{env:{}},localService:{origin:'https://fixture.example'},window:{isDestroyed:()=>false,loadURL:async()=>loads++},quitting:false,connectionTask:null,showMain:()=>{},confirmViewerLeave:async()=>{begin();await held;return true;},finishViewer:async()=>{},pageMode:'viewer'};
   vm.createContext(sandbox);vm.runInContext(source.slice(start,end)+'\nthis.navigate=navigateDesktop;',sandbox);
   const task=sandbox.navigate('main',{signal:abort.signal});await entered;abort.abort();release();await assert.rejects(task);assert.equal(loads,0);
 });

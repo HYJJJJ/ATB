@@ -1,0 +1,9 @@
+{
+  "name": "dsh-music-panel",
+  "version": "0.35.0",
+  "author": "Aliboder",
+  "license": "MIT",
+  "repository": "https://github.com/Aliboder/dsh-music-panel",
+  "source": "Existing installed npm package; no new download or install in this change",
+  "adaptation": "ATB native/music-adapter.js generates a separate atb-client.js from the intact upstream client.js, redirects only the client export, and exposes natural/crossfade completion subscriptions. Unsupported upstream seams fall back to the original client. Desktop media PNGs are ATB original assets."
+}

@@ -12,9 +12,10 @@ export function runtimePackage(pkg) {
   return JSON.parse(JSON.stringify({ name: pkg.name, version: pkg.version, private: true, type: 'module', main: pkg.main, description: pkg.description, author: pkg.author, engines: pkg.engines, dependencies: pkg.dependencies }));
 }
 const require = createRequire(import.meta.url);
-const platformDesktop = ['main.cjs', 'preload.cjs', 'module-host.cjs', 'service.cjs', 'trust.cjs', 'ui-source.cjs', 'tray.cjs', 'tray.png', 'connect.html', 'connect.js', 'connect.css'];
+export const fullModuleIds = ['assistant', 'freecamera', 'hardware', 'rustdesk'];
+const platformDesktop = ['main.cjs', 'preload.cjs', 'module-host.cjs', 'service.cjs', 'trust.cjs', 'ui-source.cjs', 'native-permissions.cjs', 'tray.cjs', 'tray.png', 'music.cjs', 'media-previous.png', 'media-next.png', 'media-pause.png', 'media-play.png', 'connect.html', 'connect.js', 'connect.css'];
 const runtimeExtension = /\.(?:[cm]?js|html|css|svg|png|jpg|py)$/i;
-const forbiddenPart = /^(?:data|certs|private|desktop-profile|voice-runtime|tts-runtime|qwen-tts-runtime|\.venv|venv|__pycache__|test-results|exports|\.git)$/i;
+const forbiddenPart = /^(?:data|certs|private|native-preview|desktop-profile|voice-runtime|tts-runtime|qwen-tts-runtime|\.venv|venv|__pycache__|test-results|exports|\.git)$/i;
 
 export async function sha256(filename) {
   const hash = createHash('sha256');
@@ -38,12 +39,12 @@ export function assertRuntimePath(relative, variant) {
   if (variant === 'core' && (parts.includes('modules') || parts.includes('models') || /onnx|sharp|qrcode|turn-server|(?:^|\/)ws\//i.test(relative))) throw Error(`Module file in core: ${relative}`);
   if (variant === 'core' && parts[0] === 'node_modules' && parts[1] !== 'node-forge') throw Error(`Non-platform dependency in core: ${relative}`);
 }
-async function copyRuntimeTree(source, destination) {
+export async function copyRuntimeTree(source, destination) {
   await cp(source, destination, { recursive: true, filter: async filename => {
     const relative = path.relative(source, filename);
     if (!relative) return true;
     if (relative.split(path.sep).some(part => forbiddenPart.test(part) || ['node_modules', 'test', 'tests'].includes(part))) return false;
-    return (await stat(filename)).isDirectory() || runtimeExtension.test(filename) || filename.replaceAll('\\','/').endsWith('/modules/assistant/desktop/windows-automation.ps1');
+    return (await stat(filename)).isDirectory() || runtimeExtension.test(filename) || /\/server\/native\/(?:ui|settings-ui|camera-ui|assistant-ui|model-ui|music-ui|session-ui)\/package\.json$/.test(filename.replaceAll('\\','/')) || filename.replaceAll('\\','/').endsWith('/modules/assistant/desktop/windows-automation.ps1');
   } });
 }
 async function copyOptional(source, target, options = {}) {
@@ -115,7 +116,7 @@ export async function stageVariant(variant, { stageRoot = path.join(root, 'test-
   const dependencies = { platform: await copyDependencies(pkg.dependencies, stage, sourceRoot) };
   const moduleIds = [];
   if (variant === 'full') {
-    for (const id of ['assistant', 'freecamera', 'rustdesk']) {
+    for (const id of fullModuleIds) {
       const source = path.join(sourceRoot, 'modules', id), target = path.join(stage, 'modules', id);
       const manifest = JSON.parse(await readFile(path.join(source, 'module.json'), 'utf8'));
       if (manifest.id !== id || manifest.version !== pkg.version) throw Error(`Module metadata mismatch: ${id}`);
@@ -134,7 +135,7 @@ export async function stageVariant(variant, { stageRoot = path.join(root, 'test-
       if (id === 'assistant') {
         await copyOptional(path.join(source, 'public/vision'), path.join(target, 'public/vision'), { recursive: true });
         await mkdir(path.join(target, 'scripts'));
-        for (const filename of ['scripts/setup-assistant-voice.py', 'scripts/setup-local-tts.py', 'scripts/download-local-tts.js', 'scripts/import-chattts-speakers.py', 'assistant/chattts-speakers.json', 'assistant/chattts-speakers.f32', 'assistant/local-tts-manifest.json', 'assistant/qwen-tts-capabilities.json', 'server/volcengine-voices.json']) {
+        for (const filename of ['scripts/setup-native-market.js', 'scripts/build-native-pet.js', 'scripts/setup-assistant-voice.py', 'scripts/setup-local-tts.py', 'scripts/download-local-tts.js', 'scripts/import-chattts-speakers.py', 'assistant/chattts-speakers.json', 'assistant/chattts-speakers.f32', 'assistant/local-tts-manifest.json', 'assistant/qwen-tts-capabilities.json', 'server/volcengine-voices.json']) {
           await copyFile(path.join(source, filename), path.join(target, filename));
         }
         await cp(path.join(source, 'docs/licenses'), path.join(target, 'docs/licenses'), { recursive: true });
@@ -147,6 +148,21 @@ export async function stageVariant(variant, { stageRoot = path.join(root, 'test-
         await copyOptional(path.join(source, 'models/LICENSE'), path.join(target, 'models/LICENSE'));
         await copyOptional(path.join(source, 'models/LICENSE.txt'), path.join(target, 'models/LICENSE.txt'));
       }
+      if (id === 'rustdesk') {
+        const client = require('../modules/rustdesk/desktop/client-release.cjs');
+        const cache = path.join(root, 'test-results/atb/downloads', client.asset);
+        await mkdir(path.dirname(cache), { recursive: true });
+        let valid = false;
+        try { valid = await sha256(cache) === client.sha256; } catch (error) { if (error.code !== 'ENOENT') throw error; }
+        if (!valid) {
+          const response = await fetch(client.url, { signal: AbortSignal.timeout(180000) });
+          if (!response.ok) throw Error('RustDesk release download failed: ' + response.status);
+          await writeFile(cache, Buffer.from(await response.arrayBuffer()));
+        }
+        if (await sha256(cache) !== client.sha256) throw Error('RustDesk release checksum mismatch');
+        await mkdir(path.join(target, 'runtime'));
+        await copyFile(cache, path.join(target, 'runtime', client.file));
+      }
       moduleIds.push(id);
     }
   }
@@ -155,7 +171,7 @@ export async function stageVariant(variant, { stageRoot = path.join(root, 'test-
     // Windows working files may use CRLF even when the clean committed source is
     // normalized to LF. Release runtime files come from the commit's exact bytes.
     for (const filename of await fileList(stage)) {
-      if (filename.split('/').includes('node_modules') || filename === 'package.json' || filename === 'modules/freecamera/models/yolox_tiny.onnx') continue;
+      if (filename.split('/').includes('node_modules') || filename === 'package.json' || filename === 'modules/freecamera/models/yolox_tiny.onnx' || filename === 'modules/rustdesk/runtime/ATB-RustDesk.exe') continue;
       const blob = spawnSync('git', ['show', `${metadata.sourceCommit}:${filename}`], { cwd: sourceRoot, windowsHide: true, maxBuffer: 32 * 1024 * 1024 });
       if (blob.status !== 0) throw Error(`Release runtime file is not committed: ${filename}`);
       await writeFile(path.join(stage, filename), blob.stdout);

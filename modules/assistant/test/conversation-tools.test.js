@@ -68,6 +68,18 @@ test('unsupported or unconfigured balance is not reported as a successful lookup
   }
 });
 
+test('balance tool awaits the current native provider and rejects a provider switch during lookup',async()=>{
+  const {createConversationTools}=await import('../server/conversation-tools.js');
+  let settings={baseUrl:'https://selected.invalid',apiKey:'synthetic-current'},change=false;
+  const registry=createConversationTools({dataDir:'unused',feed:{},getSettings:async()=>({...settings}),readBalance:async current=>{
+    assert.equal(current.apiKey,'synthetic-current');
+    if(change)settings={baseUrl:'https://other.invalid',apiKey:'synthetic-other'};
+    return {kind:'balance',scope:'account',amounts:[{currency:'CNY',amount:'1.22'}]};
+  }});
+  assert.equal((await registry.execute({name:'api_balance',arguments:'{}'})).data.amounts[0].amount,'1.22');
+  change=true;assert.equal((await registry.execute({name:'api_balance',arguments:'{}'})).ok,false);
+});
+
 for (const protocol of ['chat', 'responses']) for (const stream of [false, true]) {
   test(`${protocol} ${stream ? 'SSE' : 'JSON'} native loop executes once and preserves protocol continuation`, async () => {
     const { runConversation } = await import('../server/conversation-tools.js');

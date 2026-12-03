@@ -1,0 +1,1 @@
+{"name":"@atb/dsh-music-ui","version":"0.8.0","private":true,"type":"module","main":"index.js","exports":{".":"./index.js","./client":"./client.js","./package.json":"./package.json"},"dsh":{"client":{"inject":[],"platform":"web"}}}

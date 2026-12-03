@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {runInNewContext} from 'node:vm';
 import { EventEmitter } from 'node:events';
 const require = createRequire(import.meta.url);
 const fs = require('node:fs'); const childProcess = require('node:child_process');
@@ -93,4 +96,34 @@ test('malformed service readiness cannot be mistaken for a started service', asy
   await assert.rejects(instance.handlers.open(null, {}), /服务/);
   assert.equal(calls.length, 1);
   instance.close();
+});
+
+test('full build prefers the checksum-verified ATB launcher and connects only after successful preparation',async t=>{
+  if(process.platform!=='win32'){t.skip('Windows launcher');return;}
+  const release=require('../desktop/client-release.cjs');
+  const entry=fileURLToPath(new URL('../desktop/index.cjs',import.meta.url)),localRequire=createRequire(entry);
+  const source=fs.readFileSync(entry,'utf8'),fixtureModule={exports:{}};
+  runInNewContext(source,{require:name=>name==='node:crypto'?{createHash:()=>({update:()=>({digest:()=>release.sha256})})}:localRequire(name),module:fixtureModule,__dirname:path.dirname(entry),process});
+  const bundledFactory=fixtureModule.exports.createDesktopModule;
+  const bundle=path.resolve('modules/rustdesk/runtime',release.file),calls=[];
+  t.mock.method(fs,'readFileSync',()=>Buffer.from('checksum fixture'));
+  t.mock.method(fs,'existsSync',()=>true);
+  t.mock.method(childProcess,'execFile',(file,args,options,callback)=>{
+    calls.push({file,args,options});const child=new EventEmitter();child.unref=()=>{};
+    queueMicrotask(()=>{child.emit('spawn');if(file===bundle)callback(null,'','');});return child;
+  });
+  const instance=bundledFactory();
+  assert.equal((await instance.handlers.status()).portable,true);
+  assert.equal((await instance.handlers.connect(null,{id:'123456789'})).version,release.version);
+  assert.equal(calls[0].file,bundle);assert.equal(calls[0].args.length,0);
+  assert.equal(calls[1].file,path.join(process.env.LOCALAPPDATA,'ATB/RustDesk',release.version,'client/rustdesk.exe'));
+  assert.deepEqual(Array.from(calls[1].args),['--connect','123456789']);
+  assert.ok(calls.every(call=>!call.file.endsWith('powershell.exe')),'portable launcher never installs a service');instance.close();
+});
+
+test('a damaged bundled client is rejected without falling back or launching a process',async t=>{
+  if(process.platform!=='win32'){t.skip('Windows launcher');return;}
+  t.mock.method(fs,'existsSync',()=>true);t.mock.method(fs,'readFileSync',()=>Buffer.from('invalid-client'));
+  let launched=false;t.mock.method(childProcess,'execFile',()=>{launched=true;});
+  const instance=createDesktopModule();await assert.rejects(instance.handlers.open(),/校验失败/);assert.equal(launched,false);instance.close();
 });

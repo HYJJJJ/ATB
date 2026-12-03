@@ -2,7 +2,7 @@ const { isTrustedUrl } = require('./trust.cjs');
 
 // A module can use a remote service without replacing its installed interface.
 // Keep its original origin for cookies, WebSockets and WebRTC configuration.
-function createUiSource({ local, selected, modules }) {
+function createUiSource({ local, selected, modules, nativeOrigins=()=>new Set() }) {
   const remote = () => { const target = selected(); return target?.remote && target.origin !== local()?.origin ? target : null; };
   function remoteModule(value) {
     const target = remote();
@@ -16,7 +16,8 @@ function createUiSource({ local, selected, modules }) {
     trustedPage(value) { return Boolean(local() && isTrustedUrl(value, local().origin) || remoteModule(value)); },
     trustedNavigation(value) { return this.trustedPage(value) || Boolean(remote() && isTrustedUrl(value, remote().origin) && new URL(value).pathname === '/platform'); },
     trustedRequest(value) {
-      return [local(), remote()].some(target => target && isTrustedUrl(value.replace(/^wss:/, 'https:').replace(/^blob:/, ''), target.origin));
+      const url=value.replace(/^wss:/, 'https:').replace(/^blob:/, '');
+      return [local(), remote()].some(target => target && isTrustedUrl(url, target.origin)) || [...nativeOrigins()].some(origin=>isTrustedUrl(url,origin));
     },
     route(value) {
       const home = local(), target = remote();

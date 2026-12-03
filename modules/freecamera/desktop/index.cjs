@@ -2,15 +2,25 @@ const path = require('node:path');
 const { writeFile } = require('node:fs/promises');
 const { NativeCompute } = require('./compute.cjs');
 const { RecordingFiles } = require('./recording-files.cjs');
+const { createNativeCameraGateway } = require('./native-camera.cjs');
 
-function createDesktopModule({ app, window, chooseFile }) {
+function createDesktopModule({ app, window, chooseFile, services }) {
   const compute = new NativeCompute();
   const recordings = new RecordingFiles();
   const generations = new Map();
   let closed = false;
   const generation = owner => generations.get(owner) || 0;
   const valid = (owner, epoch) => !closed && generation(owner) === epoch && window() && !window().isDestroyed() && window().webContents.id === owner;
+  const camera = createNativeCameraGateway({ services: services || (() => ({})), session: () => window().webContents.session, valid: owner => valid(owner, generation(owner)) });
   const handlers = {
+    async 'native-camera'(owner, body) {
+      if (body?.action === 'close' && !body.id) {
+        generations.set(owner, generation(owner) + 1);
+        await camera.suspend(owner); await recordings.closeOwner(owner);
+        return { ok: true };
+      }
+      return camera.request(owner, body);
+    },
     'compute-open': () => compute.open(),
     'compute-close': (_owner, { leaseId } = {}) => compute.close(leaseId),
     'compute-heartbeat': (_owner, options) => compute.heartbeat(options),
@@ -42,8 +52,8 @@ function createDesktopModule({ app, window, chooseFile }) {
   };
   return {
     handlers,
-    async suspend(owner) { generations.set(owner, generation(owner) + 1); await compute.close(); await recordings.closeOwner(owner); },
-    async close() { if (closed) return; closed = true; await compute.close(); await recordings.closeAll(); },
+    async suspend(owner) { generations.set(owner, generation(owner) + 1); await camera.suspend(owner); await compute.close(); await recordings.closeOwner(owner); },
+    async close() { if (closed) return; closed = true; await camera.close(); await compute.close(); await recordings.closeAll(); },
   };
 }
 module.exports = { createDesktopModule };

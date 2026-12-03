@@ -59,6 +59,31 @@ test('strong genuine event permits native chat tools with verified event context
   assert.equal(f.requests[2].body.messages.filter(m => m.role === 'tool').length, 2);
 });
 
+test('native completion learns with blank ATB credentials and preserves private tool continuation', async () => {
+  const completions=[];let round=0;
+  const f=fixture([],{settings:{apiKey:'',baseUrl:'',model:'',protocol:'responses'},agent:{complete:async(owner,options)=>{
+    completions.push({owner,...structuredClone({messages:options.messages,tools:options.tools,forceSearch:options.forceSearch})});
+    if(round++===0)return{answer:JSON.stringify(event),calls:[]};
+    if(round===2)return{answer:'',calls:[{id:'native-memory-write',name:'memory_core_append',arguments:JSON.stringify({content:'维护隐私边界',emotion:'争吵'})}]};
+    return{answer:'私密内容',calls:[]};
+  }}});
+  await f.agent.learn('alice',{turn:dispute});
+  assert.equal(f.requests.length,0,'native completion must bypass the legacy provider');
+  assert.deepEqual(f.calls.map(call=>call.name),['memory_core_append']);assert.ok(completions.every(call=>call.owner==='alice'));
+  assert.ok(completions[2].messages.some(message=>message.role==='tool'&&message.tool_call_id==='native-memory-write'));
+  f.current.memoryMode='off';await f.agent.learn('alice',{turn:dispute});assert.equal(completions.length,3);
+  await f.agent.close();
+});
+
+test('native recall retains forced search and cancels late completion after memory is disabled',async()=>{
+  let entered,release;const started=new Promise(resolve=>{entered=resolve;}),blocked=new Promise(resolve=>{release=resolve;});let options;
+  const f=fixture([],{settings:{apiKey:'',baseUrl:'',model:''},agent:{complete:async(_owner,input)=>{options=input;entered();await blocked;return{answer:'',calls:[{id:'late',name:'diary_search',arguments:'{"query":"以前","limit":5}'}]};}}});
+  const recalled=f.agent.recall('alice',{messages:[{role:'user',content:'你还记得以前吗？'}]});
+  await Promise.race([started,new Promise((_,reject)=>{const timer=setTimeout(()=>reject(Error('native recall was not called')),1000);timer.unref();})]);
+  assert.equal(options.forceSearch,true);f.current.memoryMode='off';release();assert.equal(await recalled,'');assert.equal(f.calls.length,0);
+  await f.agent.close();
+});
+
 test('Responses native tools preserve call IDs and outputs', async () => {
   const f = fixture([
     { output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(event) }] }] },

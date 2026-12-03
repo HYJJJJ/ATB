@@ -1,5 +1,64 @@
 const root = document.documentElement;
-if (window.atbDesktop) root.classList.add('desktop');
+// Only ATB documents from the shell's exact origin can reuse its desktop bridge.
+// The cross-origin DSH plugin surface never receives this reference.
+const embeddedDsh=window.parent!==window&&new URLSearchParams(location.search).get('embed')==='dsh';
+let nativeRuntimeOrigin;
+if(embeddedDsh){
+  try{const value=new URLSearchParams(location.search).get('nativeOrigin'),target=new URL(value);if(target.origin===value&&target.protocol==='https:'&&target.hostname==='127.0.0.1')nativeRuntimeOrigin=value;}catch{}
+  // Keep the runtime that created this document even if the shared cookie rotates.
+  const originalFetch=window.fetch.bind(window);
+  window.fetch=(input,init)=>{
+    const target=new URL(input instanceof Request?input.url:input,location.href);
+    if(target.origin!==location.origin||!target.pathname.startsWith('/api/'))return originalFetch(input,init);
+    if(!nativeRuntimeOrigin)return Promise.reject(Error('助手会话已变化，请重新连接。'));
+    const headers=new Headers(init?.headers===undefined&&input instanceof Request?input.headers:init?.headers);
+    headers.set('X-ATB-Native-Origin',nativeRuntimeOrigin);
+    return originalFetch(input,{...init,headers});
+  };
+}
+if(embeddedDsh){
+  root.classList.add('atb-dsh-embedded');
+  try{if(window.top.location.origin===location.origin&&window.top.atbDesktop&&!window.atbDesktop)window.atbDesktop=window.top.atbDesktop;}catch{}
+  const nav=document.createElement('nav');nav.className='atb-embedded-nav';nav.setAttribute('aria-label','ATB 工作区导航');
+  const home=document.createElement('a'),workspaceLabel=document.createElement('span'),pageLabel=document.createElement('strong');
+  home.href='/platform?embed=dsh';home.title='返回行星主页';
+  workspaceLabel.textContent='WORKSPACE';workspaceLabel.className='atb-workspace-label';pageLabel.className='atb-workspace-page';
+  home.append(workspaceLabel,pageLabel);nav.append(home);
+  const updatePage=()=>{
+    const title=location.pathname==='/platform'?(location.hash.startsWith('#settings')?'平台设置':'行星主页'):(document.querySelector('.atb-module-name')?.textContent.trim()||document.title.replace(/\s*·\s*ATB.*$/,'')||'ATB');
+    pageLabel.textContent=title;home.setAttribute('aria-label','WORKSPACE · '+title+'，返回行星主页');
+    if(location.pathname==='/platform'&&!location.hash.startsWith('#settings'))home.setAttribute('aria-current','page');else home.removeAttribute('aria-current');
+  };
+  updatePage();window.addEventListener('hashchange',updatePage);
+  const moduleName=document.querySelector('.atb-module-name');
+  if(moduleName)new MutationObserver(updatePage).observe(moduleName,{childList:true,subtree:true,characterData:true});
+  if(new URLSearchParams(location.search).get('settings')==='platform'){
+    root.classList.add('atb-dsh-platform-settings');
+    const billing=document.getElementById('billing-form')?.closest('details');
+    if(billing)document.getElementById('settings-general')?.append(billing);
+  }
+  if(['platform','presence'].includes(new URLSearchParams(location.search).get('settings'))){
+    root.classList.add('atb-dsh-settings');
+  }
+  root.dataset.dshTheme=new URLSearchParams(location.search).get('theme')==='dark'?'dark':'light';
+  const themeColors={bg:'--atb-bg',panel:'--atb-panel',raised:'--atb-raised',line:'--atb-line',text:'--atb-text',muted:'--atb-muted',accent:'--atb-accent',ink:'--atb-ink'};
+  window.addEventListener('message',event=>{
+      if(!nativeRuntimeOrigin||event.source!==window.parent||event.origin!==nativeRuntimeOrigin||event.data?.type!=='atb-platform-theme')return;
+      root.dataset.dshTheme=event.data.dark?'dark':'light';
+      for(const [key,name] of Object.entries(themeColors)){
+        const color=event.data.colors?.[key];
+        if(typeof color==='string'&&color.length<128&&CSS.supports('color',color))root.style.setProperty(name,color);else root.style.removeProperty(name);
+      }
+      embedLinks();
+  });
+  if(nativeRuntimeOrigin)window.parent.postMessage({type:'atb-theme-request'},nativeRuntimeOrigin);
+  (document.querySelector('.atb-page-shell')||document.body).prepend(nav);
+  const redirectLegacyAi=()=>{if(location.pathname==='/platform'&&location.hash.startsWith('#settings/ai'))location.hash='#settings';};
+  redirectLegacyAi();window.addEventListener('hashchange',redirectLegacyAi);
+  const embedLinks=()=>{for(const link of document.querySelectorAll('a[href]')){const target=new URL(link.href,location.href);if(target.origin!==location.origin||!/^\/(?:platform(?:$|\/)|modules\/)/.test(target.pathname))continue;target.searchParams.set('embed','dsh');target.searchParams.set('theme',root.dataset.dshTheme);if(nativeRuntimeOrigin)target.searchParams.set('nativeOrigin',nativeRuntimeOrigin);if(link.href!==target.href)link.href=target.href;if(link.target==='_top'||link.target==='_parent')link.removeAttribute('target');}};
+  embedLinks();new MutationObserver(embedLinks).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['href']});
+}
+if(window.atbDesktop&&!embeddedDsh)root.classList.add('desktop');
 document.body.classList.add('atb-ready');
 function visibility() { root.dataset.motion = document.hidden ? 'paused' : 'running'; }
 visibility();
@@ -115,7 +174,9 @@ let leaving = false, allowLeaveOnce = false;
 window.addEventListener('beforeunload', event => { if (allowLeaveOnce) { allowLeaveOnce = false; event.stopImmediatePropagation(); } }, { capture: true });
 export async function navigateModule(href) {
   const target = new URL(href, location.href);
+  if(embeddedDsh&&target.origin===location.origin){target.searchParams.set('embed','dsh');target.searchParams.set('theme',root.dataset.dshTheme);if(nativeRuntimeOrigin)target.searchParams.set('nativeOrigin',nativeRuntimeOrigin);}
   if (target.origin !== location.origin || leaving) return;
+  if(embeddedDsh&&target.pathname==='/modules/assistant/'){try{if(window.top.location.origin===location.origin&&typeof window.top.atbOpenNativeConversation==='function'){window.top.atbOpenNativeConversation();return;}}catch{}}
   if (window.atbHasUnsavedChanges?.()) {
     leaving = true;
     const approved = await window.atbConfirmLeave();
@@ -138,7 +199,7 @@ document.addEventListener('click', event => {
   const link = event.target.closest('a[href]');
   if (!link || link.target || link.hasAttribute('download')) return;
   const target = new URL(link.href, location.href);
-  if (target.origin !== location.origin || target.pathname === location.pathname || !/^\/(?:platform|modules\/)/.test(target.pathname)) return;
+  if (target.origin !== location.origin || (target.pathname === location.pathname && !link.closest('.atb-embedded-nav')) || !/^\/(?:platform|modules\/)/.test(target.pathname)) return;
   event.preventDefault(); navigateModule(target.href);
 });
 

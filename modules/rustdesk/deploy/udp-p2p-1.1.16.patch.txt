@@ -1,0 +1,242 @@
+--- a/src/rendezvous_server.rs
++++ b/src/rendezvous_server.rs
+@@ -79,9 +79,29 @@
+     sk: Option<sign::SecretKey>,
+ }
+ 
++// ATB UDP rendezvous compatibility; bounded correlation, never an open UDP relay.
++#[derive(Clone)]
++struct AtbUdpRequest {
++    id: String,
++    peer_ip: IpAddr,
++    created: Instant,
++}
++
++fn atb_ipv6_candidate(candidate: Bytes) -> Bytes {
++    // IPv6 AddrMangle wire encoding is exactly 16 address + 2 LE port bytes.
++    // Link-local addresses lack a usable scope and must not be offered globally.
++    if candidate.len() == 18 && candidate[0] & 0xe0 == 0x20
++        && (candidate[16] != 0 || candidate[17] != 0) {
++        candidate
++    } else {
++        Bytes::new()
++    }
++}
++
+ #[derive(Clone)]
+ pub struct RendezvousServer {
+     tcp_punch: Arc<Mutex<HashMap<SocketAddr, Sink>>>,
++    atb_udp_requests: Arc<Mutex<HashMap<SocketAddr, AtbUdpRequest>>>,
+     pm: PeerMap,
+     tx: Sender,
+     relay_servers: Arc<RelayServers>,
+@@ -129,6 +149,7 @@
+         };
+         let mut rs = Self {
+             tcp_punch: Arc::new(Mutex::new(HashMap::new())),
++            atb_udp_requests: Arc::new(Mutex::new(HashMap::new())),
+             pm,
+             tx: tx.clone(),
+             relay_servers: Default::default(),
+@@ -424,6 +445,14 @@
+                     });
+                     socket.send(&msg_out, addr).await?
+                 }
++                Some(rendezvous_message::Union::TestNatRequest(_)) => {
++                    let mut reply = RendezvousMessage::new();
++                    reply.set_test_nat_response(TestNatResponse {
++                        port: addr.port() as i32,
++                        ..Default::default()
++                    });
++                    socket.send(&reply, addr).await?;
++                }
+                 Some(rendezvous_message::Union::PunchHoleRequest(ph)) => {
+                     // UDP PunchHoleRequest is intentionally unsupported.
+                     // The supported client path sends PunchHoleRequest over TCP/WS.
+@@ -611,8 +640,20 @@
+         addr: SocketAddr,
+         socket: Option<&'a mut FramedSocket>,
+     ) -> ResultType<()> {
+-        // punch hole sent from B, tell A that B is ready to be connected
++        // UDP answers correspond only to a recent TCP-originated request.
+         let addr_a = AddrMangle::decode(&phs.socket_addr);
++        let is_udp = socket.is_some();
++        if is_udp {
++            let mut pending = self.atb_udp_requests.lock().await;
++            let key = try_into_v4(addr_a);
++            let valid = pending.get(&key).map(|request| {
++                request.created.elapsed().as_secs() < 30
++                    && request.id == phs.id
++                    && request.peer_ip == try_into_v4(addr).ip()
++            }).unwrap_or(false);
++            if !valid { return Ok(()); }
++            pending.remove(&key);
++        }
+         log::debug!(
+             "{} punch hole response to {:?} from {:?}",
+             if socket.is_none() { "TCP" } else { "UDP" },
+@@ -624,17 +665,17 @@
+             socket_addr: AddrMangle::encode(addr).into(),
+             pk: self.get_pk(&phs.version, phs.id).await,
+             relay_server: phs.relay_server.clone(),
++            is_udp,
++            socket_addr_v6: atb_ipv6_candidate(phs.socket_addr_v6),
+             ..Default::default()
+         };
+         if let Ok(t) = phs.nat_type.enum_value() {
+             p.set_nat_type(t);
+         }
+         msg_out.set_punch_hole_response(p);
+-        if let Some(socket) = socket {
+-            socket.send(&msg_out, addr_a).await?;
+-        } else {
+-            self.send_to_tcp(msg_out, addr_a).await;
+-        }
++        // Both TCP and UDP answers must return to the controller's TCP request.
++        // Sending to addr_a over UDP targets the controller's *TCP* port instead.
++        self.send_to_tcp(msg_out, addr_a).await;
+         Ok(())
+     }
+ 
+@@ -656,6 +697,7 @@
+         let mut msg_out = RendezvousMessage::new();
+         let mut p = PunchHoleResponse {
+             socket_addr: la.local_addr.clone(),
++            socket_addr_v6: atb_ipv6_candidate(la.socket_addr_v6),
+             pk: self.get_pk(&la.version, la.id).await,
+             relay_server: la.relay_server,
+             ..Default::default()
+@@ -728,14 +770,16 @@
+             let peer_is_lan = self.is_lan(peer_addr);
+             let is_lan = self.is_lan(addr);
+             let mut relay_server = self.get_relay_server(addr.ip(), peer_addr.ip());
+-            if ALWAYS_USE_RELAY.load(Ordering::SeqCst) || (peer_is_lan ^ is_lan) {
++            let force_relay = ph.force_relay || ALWAYS_USE_RELAY.load(Ordering::SeqCst)
++                || (peer_is_lan ^ is_lan);
++            if force_relay {
+                 if peer_is_lan {
+                     // https://github.com/rustdesk/rustdesk-server/issues/24
+                     relay_server = self.inner.local_ip.clone()
+                 }
+                 ph.nat_type = NatType::SYMMETRIC.into(); // will force relay
+             }
+-            let same_intranet: bool = !ws
++            let same_intranet: bool = !force_relay && !ws
+                 && (peer_is_lan && is_lan || {
+                     match (peer_addr, addr) {
+                         (SocketAddr::V4(a), SocketAddr::V4(b)) => a.ip() == b.ip(),
+@@ -744,6 +788,21 @@
+                     }
+                 });
+             let socket_addr = AddrMangle::encode(addr).into();
++            let socket_addr_v6 = if force_relay { Bytes::new() }
++                else { atb_ipv6_candidate(ph.socket_addr_v6) };
++            let mut udp_port = if !force_relay && (1..=65535).contains(&ph.udp_port) {
++                ph.udp_port
++            } else { 0 };
++            if !same_intranet && udp_port > 0 {
++                let mut pending = self.atb_udp_requests.lock().await;
++                pending.retain(|_, request| request.created.elapsed().as_secs() < 30);
++                if pending.len() < 4096 {
++                    pending.insert(try_into_v4(addr), AtbUdpRequest {
++                        id: id.clone(), peer_ip: try_into_v4(peer_addr).ip(),
++                        created: Instant::now(),
++                    });
++                } else { udp_port = 0; }
++            }
+             if same_intranet {
+                 log::debug!(
+                     "Fetch local addr {:?} {:?} request from {:?}",
+@@ -753,6 +812,7 @@
+                 );
+                 msg_out.set_fetch_local_addr(FetchLocalAddr {
+                     socket_addr,
++                    socket_addr_v6,
+                     relay_server,
+                     ..Default::default()
+                 });
+@@ -767,6 +827,9 @@
+                     socket_addr,
+                     nat_type: ph.nat_type,
+                     relay_server,
++                    udp_port,
++                    force_relay,
++                    socket_addr_v6,
+                     ..Default::default()
+                 });
+             }
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -1,6 +1,6 @@
+ [package]
+ name = "hbbs"
+-version = "1.1.16"
++version = "1.1.16-atb.udp1"
+ authors = ["rustdesk <info@rustdesk.com>"]
+ edition = "2021"
+ build = "build.rs"
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1068,7 +1068,7 @@
+ 
+ [[package]]
+ name = "hbbs"
+-version = "1.1.16"
++version = "1.1.16-atb.udp1"
+ dependencies = [
+  "async-speed-limit",
+  "async-trait",
+--- a/libs/hbb_common/protos/rendezvous.proto
++++ b/libs/hbb_common/protos/rendezvous.proto
+@@ -23,12 +23,18 @@
+   ConnType conn_type = 4;
+   string token = 5;
+   string version = 6;
++  int32 udp_port = 7;
++  bool force_relay = 8;
++  bytes socket_addr_v6 = 10;
+ }
+ 
+ message PunchHole { 
+   bytes socket_addr = 1;
+   string relay_server = 2;
+   NatType nat_type = 3;
++  int32 udp_port = 4;
++  bool force_relay = 5;
++  bytes socket_addr_v6 = 7;
+ }
+ 
+ message TestNatRequest {
+@@ -53,6 +59,7 @@
+   string relay_server = 3;
+   NatType nat_type = 4;
+   string version = 5;
++  bytes socket_addr_v6 = 7;
+ }
+ 
+ message RegisterPk {
+@@ -93,6 +100,8 @@
+   }
+   string other_failure = 7;
+   int32 feedback = 8;
++  bool is_udp = 9;
++  bytes socket_addr_v6 = 11;
+ }
+ 
+ message ConfigUpdate {
+@@ -133,6 +142,7 @@
+ message FetchLocalAddr { 
+   bytes socket_addr = 1; 
+   string relay_server = 2;
++  bytes socket_addr_v6 = 3;
+ }
+ 
+ message LocalAddr {
+@@ -141,6 +151,7 @@
+   string relay_server = 3;
+   string id = 4;
+   string version = 5;
++  bytes socket_addr_v6 = 6;
+ }
+ 
+ message PeerDiscovery {

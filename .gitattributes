@@ -9,3 +9,6 @@ modules/assistant/docs/licenses/node/LICENSE.txt -whitespace
 *.png binary
 *.jpg binary
 *.cmd text eol=lf
+
+# Unified patches preserve upstream context whitespace verbatim.
+modules/rustdesk/deploy/*.patch.txt -whitespace

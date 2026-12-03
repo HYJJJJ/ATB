@@ -2,6 +2,8 @@
 
 本目录是 ATB 的完整 RustDesk 接入模块，包含页面、API、桌面启动适配和测试。远控由官方 RustDesk 客户端执行，full 发行包只包含本适配模块，不包含第三方客户端。
 
+2026-12-01实机：另提供1.5.3-atb.p2p1便携测试客户端，配合既有hbbs候选补丁，已验证真实IPv6 UDP/KCP媒体直连持续超过6分钟，TCP中继媒体连接消失。H265被控端编码采样42–58FPS；未测量控制端显示FPS、最终延迟、音频或IPv4UDP。继续使用便携启动器才能应用该客户端修复，原官方安装保持可回退；包和证据见docs/2026-12-01-udp-p2p-design.md，不等于已发布ATB新版。
+
 从项目根目录使用 `Start-ATB.cmd` 或 `Start-ATB-Desktop.cmd` 启动平台，再从工作台进入本模块。
 
 ## 配置
@@ -20,9 +22,11 @@ RustDesk 1.5.3 官方源码 `src/common.rs` 的 `test_nat_type_` 从 ID 服务�
 
 ## Windows 桌面
 
-适配仅通过通用 `atbDesktop.invokeModule('rustdesk', action, options)` 提供 `status`、`open`、`connect`。核心负责受信窗口、主 frame 与来源校验。适配只查找系统 Program Files、Program Files (x86) 或 LOCALAPPDATA 下固定 RustDesk 安装路径，不接受网页指定的可执行文件路径。使用 `execFile`、`shell:false`，连接 ID 限制为 6–20 位数字（允许显示用空格），参数独立传入。模块关闭不终止由用户继续使用的官方客户端。
+适配仅通过通用 `atbDesktop.invokeModule('rustdesk', action, options)` 提供 `status`、`open`、`connect`。核心负责受信窗口、主 frame 与来源校验。0.9.0 完整版优先使用内嵌、每次启动核对 SHA256 的 ATB 1.5.3-atb.p2p1 / launcher2 EXE；启动器在当前用户 LocalAppData 展开并校验运行文件，恢复已有同版本窗口，拒绝覆盖无关的活动客户端。连接 ID 在启动器成功后单独传入校验后的客户端。便携版不会安装 Windows 服务。源码与独立发行见本仓库 `ATB_Rustdesk` 分支及 `rustdesk-v1.5.3-atb.p2p1-launcher2` 标签。
 
-点击“打开客户端”和“连接设备”会先检查本机 Windows `RustDesk` 服务。已运行时直接打开窗口，不重启、不重新注册；停止或暂停时启动/恢复并等待运行，启动类型设为自动；服务缺失时调用已发现官方客户端的 `--install-service`（与官方“运行服务”相同），确认服务运行后再打开窗口。只有缺失时才执行注册，不能在活动服务上重复安装。进入模块/查询客户端状态不会启动服务。
+没有内嵌客户端时，适配只查找系统 Program Files、Program Files (x86) 或 LOCALAPPDATA 下固定 RustDesk 安装路径，不接受网页指定的可执行文件路径。使用 `execFile`、`shell:false`，连接 ID 限制为 6–20 位数字（允许显示用空格），参数独立传入。模块关闭不终止由用户继续使用的官方客户端。
+
+使用已安装的官方客户端时，点击“打开客户端”和“连接设备”会先检查本机 Windows `RustDesk` 服务。已运行时直接打开窗口，不重启、不重新注册；停止或暂停时启动/恢复并等待运行，启动类型设为自动；服务缺失时调用已发现官方客户端的 `--install-service`（与官方“运行服务”相同），确认服务运行后再打开窗口。只有缺失时才执行注册，不能在活动服务上重复安装。进入模块/查询客户端状态不会启动服务。
 
 Windows 权限不足时，仅固定的服务启动操作通过系统 UAC 请求管理员授权；整个 ATB 不提权。官方注册服务流程也可能显示其自身授权提示。取消、失败或超时会显示启动失败并恢复按钮，不冒充已启动。服务准备有85秒总超时，同一模块的并发点击共用一项准备任务；客户端窗口和用户远控会话没有此超时。页面路径、参数和服务名称不可自定义。所有实现都在本模块 `desktop/windows-service.cjs` 与 `desktop/index.cjs`，既有模块运行时代码复制规则会包含新CJS文件。
 
@@ -30,14 +34,42 @@ Windows 权限不足时，仅固定的服务启动操作通过系统 UAC 请求�
 
 ## 验证
 
+### 控制端流畅度配置
+
+`deploy/Optimize-Windows-Client.ps1` 是独立 Windows PowerShell 5.1 脚本，默认 `-Action Inspect` 只读取五个显示字段；`-Action Apply` 设置当前 Windows 用户的官方 `RustDesk_default.toml`：custom、画质40、FPS上限60、H265偏好、i444=N。可用 `-Codec auto` 或 `h264` 兼容其他控制端。只适用于新设备的默认值；已保存设备的覆盖设置须在实际远控窗口修改，不把修改全局默认宣称为已修改现有远控会话。脚本不启停进程、不改网络/凭据/peer文件。H265是否实际协商、硬件是否启用与FPS均需真实会话确认。
+
+在控制端以运行RustDesk的同一Windows账户执行：`powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Optimize-Windows-Client.ps1 -Action Apply`。相同命令用 `Restore` 可恢复首次应用前的原始字节；原文件不存在则恢复为不存在。备份在用户的RustDesk配置目录 `RustDesk_default.atb-backup.json`，不进入项目源码。原子写入，备份保留首次原状态；后续用户改动会阻止覆盖/回滚。只接受官方平面 `[options]` 字符串表，遇未知TOML格式拒绝重写。模块页面提供公开脚本下载，不包含任何用户配置。
+
+降低分辨率、画质可减少拥塞；60是上限，不是固定帧率。与其他产品对比需相同场景/分辨率/两端网络。原始OSS hbbs 1.1.16不转发新版UDP/IPv6候选，开放ID端口UDP不等于媒体已走UDP P2P。ATB兼容补丁补齐这一信令缺口，实际能否穿透仍受两端网络影响。先前IPv6直接访问TCP端口超时不能证明所有IPv6 UDP P2P都不可能。
+
+### UDP / IPv6 直连兼容补丁
+
+`deploy/udp-p2p-1.1.16.patch.txt` 是针对官方server提交`73523b31cfd25d77dee862e6fc9f5e1fb5e485ef`及hbb_common提交`83419b6549636ee39dacef7776c473f5802e08d6`的可审计补丁；字段编号对应客户端1.5.3协议。仅hbbs改为`1.1.16-atb.udp1`，不是官方原版。增加UDP观测地址探测、UDP/IPv6候选转发及UDP回答回到原TCP请求，保持旧TCP、局域网和中继回退。新增UDP回答要求30秒内待决请求及目标ID/注册来源IP匹配，最多4096项；强制中继不转发直连候选。IPv6仅转发有效公网单播编码。未新增匿名媒体中继、未修改端到端认证/密码/加密。
+
+本地Linux构建需Rust1.90.0、C/C++编译器、pkg-config、OpenSSL开发库、curl/tar/patch。运行`bash modules/rustdesk/deploy/build-udp-server.sh /absolute/new-build-directory`，固定源tar摘要、Cargo.lock与补丁，产出带版本/摘要/许可证的独立hbbs；不会自动部署、连接生产或修改systemd。来源遵守RustDesk服务端AGPL-3.0（补丁修改亦遵守其许可），分发修改服务端时应提供相应完整源码/补丁与构建材料。本模块不捆绑该二进制。
+
+隔离协议测试：`python3 modules/rustdesk/test/udp_rendezvous.py --binary /absolute/path/hbbs -v`，自动在临时目录启动实例，只用回环/合成数据，不接触生产ID或画面。覆盖UDP地址、候选、过期/非法来源回复、旧TCP/局域网、错误公钥及IPv4对称NAT保留IPv6。信令通过不是媒体P2P成功。
+
+客户端使用自建服务器时默认关闭UDP/IPv6打洞。发起控制的设备在官方设置中启用“Enable UDP hole punching”和“Enable IPv6 P2P connection”（常见路径为设置→通用→连接），按原ID新建会话，保持“强制中继”关闭。Windows亦可先从托盘退出控制端，再以同一用户执行`deploy/Enable-UDP-P2P.ps1 -Action Apply`；只设置其`RustDesk_local.toml`两项，不改默认画质/服务器/设备凭据/服务，不终止进程。默认Inspect只读，Restore恢复原始字节/不存在状态；运行中或有后续用户编辑时拒绝覆盖。脚本备份留在用户配置目录，不发布。页面认证下载为`/api/rustdesk/udp-profile`。
+
+服务端部署与真实UDP会话是不同验收阶段；模块的TCP健康检查仍不宣称已验证UDP媒体，既有中继会话不会自动迁移。应以新会话的传输类型、两端日志/实际流量及观看端质量监视器验证。
+
+上传优先的关联限制：现有Windows端点心跳仅检测TCP媒体连接，纯UDP会话的活动检测仍待适配。云端认证中继配对/socket仍能暂停中继会话期间的上传；不能据此承诺UDP直连时同样暂停，也不能把UDP登记socket的存在视为远控正在使用。
+
 在项目根目录运行 `node --test modules/rustdesk/test/*.test.js`。浏览器测试使用项目的 Playwright，生成桌面、手机截图到忽略的 `test-results/atb/`，并覆盖原生入口等待/失败/重试提示。服务端测试使用真实 AccountStore、HTTP 请求与本机临时 TCP 服务；原生启动测试在进程创建边界替换 execFile，避免启动用户客户端；`windows-service.test.js` 使用真实PowerShell解释器与进程内替代服务命令，检查运行/停止/暂停/缺失/取消，不操作真实Windows服务。测试不连接生产服务器。
+
+## 客户端连接竞争修补（2026-12-01，本机测试包）
+
+固定1.5.3源码的`deploy/client-p2p-preference-1.5.3.patch.txt`修复两层中继抢先取消UDP/IPv6的选择器；保留有限2.5秒等待及中继回退。附带`client-bridge-selinux-1.5.3.patch.txt`补官方生成桥遗漏的既有同步接口，`client-version-1.5.3.patch.txt`标记修改版`1.5.3-atb.p2p1`。隔离Windows release已构建，346导出一致、DLL功能开关和runner版本命令通过；原源码选择器19/19通过。完整两机公网P2P/媒体尚未验收，不能据此承诺速度提升。
+
+本机exports下有独立便携测试包，未包含于平台发行版或更改安装程序。`deploy/Start-P2P-Test.ps1`与便携包manifest配套，验证文件/新进程DLL，遇现有窗口拒绝而不强杀；`-CheckOnly`仅校验。`deploy/Inspect-P2P.ps1`读取选定客户端目录的摘要和当前用户脱敏日志，支持Windows PowerShell5.1。具体版本/来源/验证/待办见`docs/2026-12-01-udp-p2p-design.md`。
 
 ## 官方参考
 
 - 客户端配置：https://rustdesk.com/docs/en/self-host/client-configuration/
 - 客户端 NAT 检测源码：https://github.com/rustdesk/rustdesk/blob/1.5.3/src/common.rs#L693-L710
 - 客户端命令行配置导入：https://github.com/rustdesk/rustdesk/blob/1.5.3/src/core_main.rs#L480-L503
-- 官方客户端下载：https://github.com/rustdesk/rustdesk/releases/latest
+- 官方客户端下载：https://github.com/HYJJJJ/ATB/releases/tag/rustdesk-v1.5.3-atb.p2p1-launcher2
 - RustDesk 服务端：https://github.com/rustdesk/rustdesk-server
 
 ATB 模块使用项目主许可证。RustDesk 客户端与服务端均为独立第三方项目，发行许可及源码以官方项目为准；本模块未复制或捆绑其可执行文件。

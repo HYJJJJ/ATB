@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import http from 'node:http';import {readFile,mkdir} from 'node:fs/promises';import path from 'node:path';import {chromium} from 'playwright';
 const root=path.resolve(import.meta.dirname,'..');
 
-test('widget shows the original failed news error after voice stops and keeps cancellation silent',async t=>{
+test('widget shows recoverable voice errors while preserving text and continuous listening',async t=>{
  const manifest=JSON.parse(await readFile(path.join(root,'module.json'),'utf8'));
  const server=http.createServer(async(req,res)=>{const asset=manifest.assets[new URL(req.url,'http://local').pathname];if(!asset){res.writeHead(404).end();return;}res.setHeader('Content-Type',asset.endsWith('.js')?'text/javascript; charset=utf-8':asset.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8');const body=await readFile(path.join(root,asset),'utf8');res.end(body+(asset.endsWith('/companion.js')?'\nwindow.testVoice=voice;window.testReady=()=>Boolean(account&&!pollBusy&&config.hasApiKey&&config.model);':''));});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const browser=await chromium.launch();t.after(async()=>{await browser.close();await new Promise(resolve=>server.close(resolve));});
@@ -35,16 +35,16 @@ test('widget shows the original failed news error after voice stops and keeps ca
  await page.goto('http://127.0.0.1:'+server.address().port+'/modules/assistant/companion.html');await page.waitForFunction(()=>document.documentElement.dataset.account==='news-test'&&window.testVoice&&window.testReady());
  await page.evaluate(()=>window.testVoice.start({initialText:'查近期新闻'}));
  await page.waitForFunction(()=>document.querySelector('#notice').classList.contains('visible')&&document.querySelector('#notice-text').textContent.includes('HTTP 503'));
- assert.equal(await page.locator('#companion').getAttribute('data-phase'),'off');
+ assert.equal(await page.locator('#companion').getAttribute('data-phase'),'listening');
  assert.equal(await page.locator('#reply').textContent(),'');
- assert.equal(await page.evaluate(()=>window.testVoice.active),false);
+ assert.equal(await page.evaluate(()=>window.testVoice.active),true);
  assert.doesNotMatch(await page.locator('#notice-text').textContent(),/语音已停止/);
  await page.evaluate(()=>window.testVoice.start({initialText:'正常查询'}));
  await page.waitForFunction(()=>document.querySelector('#reply').textContent==='这是查到的新闻。');
  await page.evaluate(()=>window.failSynthesis());
- await page.waitForFunction(()=>!window.testVoice.active);
+ await page.waitForFunction(()=>window.testVoice.active&&document.querySelector('#companion').dataset.phase==='listening');
  await page.waitForFunction(()=>document.querySelector('#notice').classList.contains('visible')&&document.querySelector('#notice-text').textContent==='语音合成 HTTP 503',null,{timeout:1500});
- assert.equal(await page.locator('#reply').textContent(),'','failed playback yields its bubble to the error notice');
+ assert.equal(await page.locator('#reply').textContent(),'这是查到的新闻。','failed playback keeps the completed text visible');
  assert.deepEqual(errors,[]);
 });
 test('local voice keeps its listening and thinking poses when another window sends late events',async t=>{

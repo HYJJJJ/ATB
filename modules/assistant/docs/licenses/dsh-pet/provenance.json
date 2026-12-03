@@ -1,0 +1,29 @@
+{
+  "name": "dsh-pet",
+  "version": "0.4.9",
+  "repository": "https://github.com/PC2005-cloud/dsh-pet",
+  "packageUrl": "https://registry.npmmirror.com/dsh-pet/-/dsh-pet-0.4.9.tgz",
+  "integrity": "sha512-ytcaepOCPPolB2cP09zJ3IBGCtDoVkUgfhyKXxw3q6igw8oMFYw8IKqU+PqKQegCRjTb0Yrt8yv19Eq7yC59FA==",
+  "codeLicense": "MIT",
+  "licenseSha256": "22757dc9c895b2729a2fc684d227cadfb54d5af3dd300029926839e8c4e269ce",
+  "assetLicense": "CC BY-NC-SA 4.0 (upstream character statement); package README prohibits commercial use of assets",
+  "assetStatement": "https://www.bilibili.com/opus/1247156596114456581",
+  "attribution": [
+    {
+      "name": "PC2005-cloud",
+      "role": "dsh-pet author"
+    },
+    {
+      "name": "上善无形",
+      "role": "original 溟月 character",
+      "url": "https://space.bilibili.com/4456176"
+    },
+    {
+      "name": "ZipZipPipe",
+      "role": "DeepSeek maid whale design",
+      "url": "https://space.bilibili.com/4168597"
+    }
+  ],
+  "adaptations": "Build host adapters for shared DSH conversation/history, authenticated HTTP and bounded raster images, selected-provider balance, readable default font, ATB voice and helper lifecycle. A separate helper copy adds an ATB left-click voice handler, responsive text/media presentation with inline image zoom, persistent voice-status labels and playback-bound bubble timing through the existing state long-poll, and an entry adapter using the ATB app ID without a standalone tray; upstream client, helper source and character assets remain unchanged.",
+  "verifiedDate": "2026-11-16"
+}

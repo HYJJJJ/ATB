@@ -1,6 +1,6 @@
 const path = require('node:path');
 const { loadCompanionSettings } = require('./companion-settings.cjs');
-function createCompanionDesktop({ dataRoot, services, registerBackground, voice, suspend, isBusy = () => false, toggleForeground = () => false, navigate = () => {}, quit = () => {}, electron = require('electron') }) {
+function createCompanionDesktop({ dataRoot, services, registerBackground, voice, suspend, isBusy = () => false, toggleForeground = () => false, navigate = () => {}, quit = () => {}, controllerOnly = process.env.ATB_NATIVE_ASSISTANT==='1', electron = require('electron') }) {
   const { BrowserWindow, ipcMain, screen, shell } = electron;
   const storeTask = loadCompanionSettings(path.join(dataRoot, 'data', 'platform', 'desktop-companion.json'));
   // Keep failures observable to callers without an unhandled startup rejection.
@@ -42,7 +42,7 @@ function createCompanionDesktop({ dataRoot, services, registerBackground, voice,
   async function sync() {
     const settings = (await storeTask).get(); if (closed || !services().local) return settings;
     if (!window || window.isDestroyed()) {
-      if (!settings.enabled) return settings;
+      if (!settings.enabled&&!controllerOnly) return settings;
       const area = displayBounds(screen.getPrimaryDisplay());
       anchor=settings.anchor || {x:area.x+area.width-292,y:area.y+area.height-247};recoverAnchor();
       const size = canvasBounds();
@@ -53,20 +53,20 @@ function createCompanionDesktop({ dataRoot, services, registerBackground, voice,
       window.once('closed',()=>{unregister?.();void suspend?.(owner);});
       window.on('blur',()=>emit({type:'dismiss-menu'}));
       window.on('close',event=>{if(!closed){event.preventDefault();void update({enabled:false});}});
-      window.once('ready-to-show',()=>{if(!closed && window && !window.isDestroyed())void storeTask.then(store=>{if(store.get().enabled)window?.showInactive();});});
+      window.once('ready-to-show',()=>{if(!controllerOnly&&!closed && window && !window.isDestroyed())void storeTask.then(store=>{if(store.get().enabled)window?.showInactive();});});
       window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
       window.webContents.on('will-navigate',(event,target)=>{if(target!==url())event.preventDefault();});
       window.webContents.on('render-process-gone',()=>{void suspend?.(owner);});
       await window.loadURL(url());
-    } else if (settings.enabled) window.showInactive();
+    } else if (settings.enabled) {if(!controllerOnly)window.showInactive();}
     else { emit({type:'stop'}); window.hide(); await suspend?.(window.webContents.id); }
-    emit({type:'settings',settings});emit({type:'layout',layout:{...layout}});return settings;
+    emit({type:'settings',settings:{...settings,controllerOnly}});emit({type:'layout',layout:{...layout}});return {...settings,controllerOnly};
   }
   async function update(patch) { const settings = await (await storeTask).update(patch); await sync(); return settings; }
   async function toggleVoice() { if (await toggleForeground(window?.webContents.id)) return { forwarded:true }; if(isBusy(window?.webContents.id)) throw Error('主界面正在处理消息，请稍后再试'); return { forwarded:false }; }
   ipcMain.handle('atb:companion',async(event,{action,options={}}={})=>{
     if(closed || !window || window.isDestroyed() || event.sender!==window.webContents || event.senderFrame!==event.sender.mainFrame || event.sender.getURL()!==url())throw Error('桌面助手请求来源无效');
-    if(action==='settings')return (await storeTask).get();
+    if(action==='settings')return {...(await storeTask).get(),controllerOnly};
     if(action==='layout')return {...layout};
     if(action==='replySize'){
       if(!Number.isFinite(options.height)||options.height<0||options.height>1000000)throw Error('回复尺寸无效');

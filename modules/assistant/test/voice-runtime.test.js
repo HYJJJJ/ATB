@@ -26,6 +26,22 @@ async function fixture(t, options = {}) {
   return voice;
 }
 
+test('DSH wake lease arbitrates without Python, synthesis installation or old recognition',async t=>{
+  const voice=await fixture(t,{verifyInstallation:true});await voice.configure({enabled:true});
+  const opened=await voice.open('widget',{mode:'wake',recognition:'dsh'});
+  assert.equal(opened.pid,null);assert.equal(voice.state.recognitionLoaded,false);
+  await assert.rejects(voice.open('main',{recognition:'dsh'}),/另一窗口/);
+  await assert.rejects(voice.transcribe('widget',{leaseId:opened.leaseId,pcm:Buffer.alloc(16000).toString('base64')}),/DSH/);
+  await voice.close('widget',opened.leaseId,{keepWarm:true});assert.equal(voice.state.status,'off');
+});
+test('DSH conversation prepares TTS only and reuses the synthesis worker',async t=>{
+  const voice=await fixture(t);await voice.configure({enabled:true});
+  await voice.prepare('widget',{recognition:'dsh'});const pid=voice.state.pid;
+  assert.ok(pid);assert.equal(voice.state.recognitionLoaded,false);
+  const opened=await voice.open('main',{recognition:'dsh'});assert.equal(opened.pid,pid);assert.equal(opened.reused,true);
+  assert.equal(voice.state.recognitionLoaded,false);
+});
+
 test('wake settings persist independently of synthesis profiles and reject invalid custom phrases', async t => {
   const voice = await fixture(t);
   assert.deepEqual(await voice.wakeSettings(), { enabled: false, wakeEnabled: true, wakePhrases: [] });

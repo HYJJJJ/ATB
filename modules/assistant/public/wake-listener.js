@@ -34,10 +34,11 @@ export function matchWakePhrase(text, { name = '', phrases = [] } = {}) {
 
 // Local ASR gate. Unmatched speech is discarded; no recordings/transcripts
 // are persisted or sent to the conversation API.
-export function createWakeListener({ call, getPhrases, onWake, onError, onState }) {
-  let generation = 0, active = false, starting, lease, stream, context, source, capture, heartbeat, recognizing = false;
+export function createWakeListener({ call,speechInput, getPhrases, onWake, onError, onState }) {
+  let generation = 0, active = false, starting, lease, stream, context, source, capture, heartbeat, recognizing = false,controller;
   async function stop() {
     ++generation; active = false; recognizing = false; const oldLease = lease; lease = null;
+    controller?.abort();controller=null;
     clearInterval(heartbeat); heartbeat = null;
     capture?.port.close(); capture?.disconnect(); source?.disconnect(); capture = source = null;
     stream?.getTracks().forEach(track => track.stop()); stream = null;
@@ -48,7 +49,7 @@ export function createWakeListener({ call, getPhrases, onWake, onError, onState 
   async function recognize(pcm, version, collector) {
     recognizing = true;
     try {
-      const result = await call('transcribe', { leaseId: lease, pcm: pcmBase64(pcm) });
+      const result = speechInput?.enabled?await speechInput.transcribe(pcmBase64(pcm),controller.signal):await call('transcribe', { leaseId: lease, pcm: pcmBase64(pcm) });
       if (version !== generation || !active) return;
       const match = matchWakePhrase(result.text, getPhrases());
       if (match) { await stop(); if (generation === version + 1) await onWake(match); }
@@ -58,8 +59,10 @@ export function createWakeListener({ call, getPhrases, onWake, onError, onState 
   }
   async function open(version) {
     try {
+      controller=new AbortController();
+      if(speechInput?.enabled){await speechInput.prepare(controller.signal);if(version!==generation)return;}
       lease = crypto.randomUUID(); const requested = lease;
-      const opened = await call('wakeOpen', { leaseId: requested });
+      const opened = await call('wakeOpen', { leaseId: requested,...(speechInput?.enabled?{recognition:'dsh'}:{}) });
       if (version !== generation) { await call('close', { leaseId: opened.leaseId, keepWarm: true }); return; }
       lease = opened.leaseId;
       heartbeat = setInterval(() => { if (version === generation) void call('heartbeat', { leaseId: requested }).catch(async error => { if (version === generation) { await stop(); onError?.(error); } }); }, 3000);

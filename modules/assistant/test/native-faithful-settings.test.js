@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { chromium } from 'playwright';
+import { startServers } from '../../../server/index.js';
+import { SESSION_COOKIE } from '../../../server/accounts.js';
+
+test('faithful settings are module React components with preserved voice drafts and a unified save', { timeout: 150000 }, async () => {
+ const directory=await mkdtemp(path.join(tmpdir(),'atb-faithful-settings-')), evidence=path.resolve('test-results/dsh-native/faithful-settings');
+ let server,browser,context;const errors=[];let settingsSource="";
+ try {
+  await mkdir(evidence,{recursive:true});
+  server=await startServers({lanIp:'127.0.0.1',httpsPort:0,httpPort:0,relayPort:0,publicOrigin:null,dataDir:path.join(directory,'data'),certDir:path.join(directory,'certs'),nativeAssistant:{enabled:true,modelSource:'dsh'}});
+  await server.accounts.setup('faithful-test','isolated-settings-fixture'); const session=await server.accounts.login('faithful-test','isolated-settings-fixture');
+  browser=await chromium.launch({args:['--explicitly-allowed-ports='+server.secure.address().port]});
+  context=await browser.newContext({ignoreHTTPSErrors:true});
+  await context.route('**/*',async route=>{ if(route.request().resourceType()!=='script')return route.continue();const response=await route.fetch();let source=await response.text();if(source.includes("id: '@atb/dsh-settings-ui'")||source.includes("id:'@atb/dsh-settings-ui'")){settingsSource=source;source=source.replace(/window\.__ModuleLoader__\.load\((\{\s*id:\s*['"]@atb\/dsh-settings-ui['"])/,"(function(entry){const factory=entry.factory;entry.factory=require=>{window.__settingsRequire=require;return window.__settingsExports=factory(require)};window.__ModuleLoader__.load(entry)})($1");}await route.fulfill({response,body:source});});  await context.addCookies([{name:SESSION_COOKIE,value:session.token,domain:'127.0.0.1',path:'/',secure:true,httpOnly:true,sameSite:'Strict'}]);
+  const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
+  await page.goto(`https://127.0.0.1:${server.secure.address().port}/modules/assistant/native.html`);
+  await page.locator('#native-frame:not([hidden])').waitFor({timeout:55000});
+  // The shell unhides its iframe before the native document has navigated.
+  await page.frameLocator('#native-frame').getByRole('button',{name:/^(继续|Continue)$/}).waitFor({timeout:40000});
+  const frame=await page.locator('#native-frame').elementHandle().then(element=>element.contentFrame());assert.ok(frame,'native document loaded');
+  const preview=frame.getByRole('button',{name:/^(继续|Continue)$/}); await preview.waitFor({timeout:25000}); await preview.click(); await frame.getByRole('button',{name:'Add API Key',exact:true}).waitFor(); await frame.getByRole('dialog').getByRole('button',{name:/^(关闭|Close)$/}).click(); await frame.getByRole('button',{name:/^(账户菜单|Account menu)$/,exact:true}).click(); await frame.getByRole('menuitem',{name:/^(设置|Settings)$/}).click();
+  await frame.waitForFunction(()=>window.__settingsExports,null,{timeout:40000});
+  await writeFile(path.join(evidence,'served-settings.js'),settingsSource);await writeFile(path.join(evidence,'exports.json'),JSON.stringify(await frame.evaluate(()=>Object.keys(window.__settingsExports))));
+  assert.equal(await frame.evaluate(()=>typeof window.__settingsExports.createSettings),'function','settings must expose actual module components');
+  await frame.evaluate(()=>{
+   const req=window.__settingsRequire,React=req('react');const h=React.createElement;
+   window.__writes=[];window.__failPresence=false;
+   const voice={provider:'chattts',voice:'chattts:speaker_1',rate:0,volume:0,pitch:0,enabled:false,silenceMs:600,autoInterrupt:true,bargeInThreshold:10,bargeInDurationMs:500,wakeEnabled:true,wakePhrases:[],volcengine:{authMode:'apiKey',modelName:'seed-tts-2.0',method:'http-chunked',sampleRate:24000},profiles:{qwen3tts:{voice:'qwen3tts:serena',rate:0,volume:0,pitch:0}}};
+   const presence={people:[],greeting:'你好，{name}',workdays:[1,2,3,4,5],workDates:[],restDates:[],quietStart:'22:00',quietEnd:'08:00',timeZone:'Asia/Shanghai'};
+   const catalog=provider=>({voices:provider==='chattts'?[{id:'chattts:speaker_1',name:'评分 1',source:'ChatTTS_Speaker',seedId:'seed_1',rankSingle:2.8,rankMulti:2.4,rankLong:2.9,gender:'female',age:'young',languages:['zh','en']},{id:'chattts:speaker_2',name:'评分 2',source:'ChatTTS_Speaker',seedId:'seed_2',rankSingle:2.1,rankMulti:2.8,rankLong:2.2,gender:'male',age:'adult',languages:['zh']}]:provider==='qwen3tts'?[{id:'qwen3tts:serena',name:'Serena',locale:'zh'},{id:'qwen3tts:dylan',name:'Dylan',locale:'zh'}]:[{id:'modern',name:'现代女声',locale:'zh',resourceId:'seed-tts-2.0'},{id:'legacy',name:'旧版女声',locale:'zh',resourceId:'seed-tts-1.0',emotions:[{value:'happy',label:'开心'}]}],capabilities:{rate:{min:-50,max:100},volume:{min:-100,max:100},pitch:false,description:'模型真实参数说明'}});
+   const api=async(path,body)=>{if(window.__apiOverride){const override=await window.__apiOverride(path,body);if(override!==undefined)return override;}if(body)window.__writes.push({path,body:structuredClone(body)});if(path==='/api/assistant/voice/status')return {settings:{...voice,voiceCatalog:catalog(voice.provider).voices},synthesisAvailable:true};if(path==='/api/assistant/voice/catalog')return catalog(body.provider);if(path==='/api/assistant/voice/settings'){Object.assign(voice,body);return {...voice};}if(path==='/api/assistant/presence'){if(body&&window.__failPresence)throw Error('隔离到场保存失败');if(body)Object.assign(presence,body);return {...presence};}if(path==='/api/assistant/native/desktop')return body.action==='presence-devices'?{devices:[{deviceId:'fixture-camera',name:'隔离摄像头',online:true}]}:{text:'隔离服务待机',history:[]};if(path==='/api/assistant/settings')return {name:'小鲸鱼',prompt:'测试设定',responseStyle:'natural',personaPresets:[{id:'one',name:'小鲸鱼',prompt:'测试设定'},{id:'two',name:'暖暖',prompt:'暖暖设定'}]};if(path==='/api/assistant/opportunity')return {outcomes:[]};return {};};
+   const components=window.__settingsExports.createSettings(api);window.__settingsComponents=components;
+   const host=document.createElement('div');host.id='faithful-fixture';host.style='position:fixed;inset:0;z-index:99999;overflow:auto;background:var(--dsw-alias-bg-base,#fff)';document.body.append(host);window.__fixtureRoot=req('react-dom/client').createRoot(host);window.__showSettings=name=>window.__fixtureRoot.render(h(components[name],{embedded:true}));window.__showSettings('VoicePage');
+  });
+  const view=frame.locator('#faithful-fixture');
+  await view.getByRole('button',{name:'保存全部语音设置',exact:true}).waitFor();
+  await view.getByRole('button',{name:'回复音色',exact:true}).click();
+  await view.getByRole('combobox',{name:'搜索音色'}).fill('seed_2');
+  await view.getByRole('option').filter({hasText:'seed_2'}).click();
+  await view.getByRole('button',{name:'自定义',exact:true}).click();
+  await view.getByLabel('回复音色（自定义随机种子）',{exact:true}).fill('4294967295');
+  await view.getByRole('button',{name:'预设',exact:true}).click();assert.match(await view.getByRole('button',{name:'回复音色',exact:true}).innerText(),/seed_2/);
+  await view.getByRole('button',{name:'自定义',exact:true}).click();assert.equal(await view.getByLabel('回复音色（自定义随机种子）',{exact:true}).inputValue(),'4294967295');
+  await view.getByLabel('语音合成服务',{exact:true}).selectOption('qwen3tts');
+  await view.getByRole('button',{name:'回复音色',exact:true}).click();await view.getByRole('option').filter({hasText:'Dylan'}).click();
+  await view.getByLabel('语音合成服务',{exact:true}).selectOption('chattts');assert.equal(await view.getByLabel('回复音色（自定义随机种子）',{exact:true}).inputValue(),'4294967295');
+  await view.getByLabel('统一问候语（人物专属问候优先）').fill('隔离问候草稿');
+  await frame.evaluate(()=>window.__failPresence=true);await view.getByRole('button',{name:'保存全部语音设置',exact:true}).click();
+  await view.getByRole('alert').filter({hasText:'隔离到场保存失败'}).waitFor();assert.equal(await view.getByLabel('统一问候语（人物专属问候优先）').inputValue(),'隔离问候草稿');
+  await frame.evaluate(()=>window.__failPresence=false);await view.getByRole('button',{name:'保存全部语音设置',exact:true}).click();await view.getByText('全部语音设置已保存',{exact:true}).waitFor();
+  const writes=await frame.evaluate(()=>window.__writes);assert.ok(writes.some(x=>x.path==='/api/assistant/voice/settings'&&x.body.voice==='chattts:4294967295'));assert.ok(writes.some(x=>x.path==='/api/assistant/presence'&&x.body.greeting==='隔离问候草稿'));
+  assert.equal(await view.locator('.save-state').getAttribute('data-dirty'),'false','successful unified save accepts the active provider and seed mode');
+  await frame.evaluate(()=>{window.__navigate=()=>{window.__navigationResult='pending';const waits=[];window.dispatchEvent(new CustomEvent('atb:before-navigate',{detail:{target:'workspace',waitUntil:promise=>waits.push(promise)}}));Promise.all(waits).then(results=>window.__navigationResult=results.every(Boolean));};});
+  await view.getByLabel('统一问候语（人物专属问候优先）').fill('导航前的草稿');await frame.evaluate(()=>window.__navigate());
+  const unsaved=frame.getByRole('dialog',{name:'未保存的设置'});await unsaved.waitFor();assert.equal(await unsaved.count(),1);await unsaved.getByRole('button',{name:'继续编辑',exact:true}).click();
+  await frame.waitForFunction(()=>window.__navigationResult===false);assert.equal(await view.getByLabel('统一问候语（人物专属问候优先）').inputValue(),'导航前的草稿');
+  await frame.evaluate(()=>window.__navigate());await unsaved.waitFor();await unsaved.getByRole('button',{name:'放弃修改并离开',exact:true}).click();await frame.waitForFunction(()=>window.__navigationResult===true);assert.equal(await view.getByLabel('统一问候语（人物专属问候优先）').inputValue(),'隔离问候草稿');
+  await page.setViewportSize({width:390,height:844});assert.equal(await view.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+  await page.screenshot({path:path.join(evidence,'voice-narrow.png')});
+  await frame.evaluate(()=>window.__showSettings('PersonaPage'));await view.locator('summary').first().click();await view.getByRole('button',{name:'切换角色：小鲸鱼'}).waitFor();
+  assert.equal(await view.locator('.persona-save-state').count(),1);assert.equal(await view.locator('summary .persona-save-state').count(),1);await page.screenshot({path:path.join(evidence,'persona-narrow.png')});
+  await frame.evaluate(()=>{window.__apiOverride=async(path,body)=>{if(path==='/api/assistant/settings'&&body?.scope==='persona'){const snapshot={...body,personaPresets:[{id:'one',name:'小鲸鱼',prompt:'测试设定'}]};await new Promise(resolve=>window.__releasePersona=resolve);return snapshot;}};});
+  await view.getByLabel('助手名称',{exact:true}).fill('保存中的名称');await view.getByRole('button',{name:'保存设定',exact:true}).click();await frame.waitForFunction(()=>typeof window.__releasePersona==='function');await view.getByLabel('角色说明',{exact:true}).fill('保存等待期间的新草稿');await frame.evaluate(()=>window.__releasePersona());await view.getByText('助手设定已保存',{exact:true}).waitFor();assert.equal(await view.getByLabel('角色说明',{exact:true}).inputValue(),'保存等待期间的新草稿');assert.equal(await view.locator('.persona-save-state').getAttribute('data-dirty'),'true');
+  await frame.evaluate(()=>{window.__apiOverride=async(path,body)=>{if(path==='/api/assistant/settings')return {apiSource:'custom',provider:'custom',baseUrl:'https://example.com/v1',protocol:'chat',model:'first',selectedModels:['first'],hasApiKey:true};if(path==='/api/assistant/models')return {models:['first','second','third']};};window.__showSettings('ModelPage');});
+  await view.getByRole('button',{name:'获取模型列表',exact:true}).click();const models=frame.getByRole('dialog').filter({hasText:'选择可用模型'});await models.waitFor();await models.getByLabel('搜索模型',{exact:true}).fill('second');await models.getByRole('checkbox',{name:'second',exact:true}).check();await models.getByRole('button',{name:'使用已选模型',exact:true}).click();assert.equal(await view.locator('.model-chip').count(),2);assert.equal(await view.getByLabel('模型名称',{exact:true}).inputValue(),'first');
+  await view.getByLabel('接口类型',{exact:true}).selectOption('deepseek');await view.getByLabel('模型名称',{exact:true}).fill('vendor-draft');await view.getByLabel('接口类型',{exact:true}).selectOption('custom');assert.equal(await view.locator('.model-chip').count(),2);await view.getByLabel('接口类型',{exact:true}).selectOption('deepseek');assert.equal(await view.getByLabel('模型名称',{exact:true}).inputValue(),'vendor-draft');
+  await frame.evaluate(()=>window.__apiOverride=null);
+  await frame.evaluate(()=>window.__showSettings('PresencePage'));await view.getByLabel('姓名 *',{exact:true}).fill('人物导航草稿');await frame.evaluate(()=>window.__navigate());await unsaved.waitFor();await unsaved.getByRole('button',{name:'继续编辑',exact:true}).click();await frame.waitForFunction(()=>window.__navigationResult===false);assert.equal(await view.getByLabel('姓名 *',{exact:true}).inputValue(),'人物导航草稿');
+  await frame.evaluate(()=>window.__navigate());await unsaved.waitFor();await unsaved.getByRole('button',{name:'放弃修改并离开',exact:true}).click();await frame.waitForFunction(()=>window.__navigationResult===true);assert.equal(await view.getByLabel('姓名 *',{exact:true}).inputValue(),'');
+  assert.deepEqual(errors,[]);await writeFile(path.join(evidence,'result.json'),JSON.stringify({passed:true,errors,writes:writes.map(x=>({path:x.path,keys:Object.keys(x.body)}))},null,2));
+ }finally{await context?.unrouteAll({behavior:'wait'});await browser?.close();await server?.close();await rm(directory,{recursive:true,force:true});}
+});

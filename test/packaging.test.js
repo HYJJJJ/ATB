@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { root, stageVariant, fileList, assertRuntimePath, sha256 } from '../scripts/package-atb.js';
+import { root, stageVariant, fileList, assertRuntimePath, sha256,copyRuntimeTree } from '../scripts/package-atb.js';
 import { assertPublicSourcePath, assertPublicText, verifyFirstPartyRuntime, createManifest } from '../scripts/release-atb.js';
 
 test('public archive allowlist accepts release tooling and rejects private source', () => {
@@ -17,10 +17,37 @@ test('public archive allowlist accepts release tooling and rejects private sourc
   assert.doesNotThrow(() => assertPublicText('https://203.0.113.1 and https://127.0.0.1', 'test.txt'));
 });
 
+test('pet license records are public and tracked in full runtime provenance', async t => {
+  const files=['modules/assistant/docs/licenses/dsh-pet/LICENSE','modules/assistant/docs/licenses/dsh-pet/provenance.json'];
+  for(const file of files)assert.doesNotThrow(()=>assertPublicSourcePath(file));
+  assert.throws(()=>assertPublicSourcePath('modules/assistant/docs/licenses/dsh-pet/secret.json'));
+  const directory=await mkdtemp(path.join(tmpdir(),'atb-pet-provenance-'));t.after(()=>rm(directory,{recursive:true,force:true}));
+  const source=new Map([['package.json','{"name":"atb","version":"0.8.0","private":true,"type":"module"}'],...files.map(file=>[file,'license fixture\n'])]);
+  await writeFile(path.join(directory,'package.json'),source.get('package.json'));
+  for(const file of files){await mkdir(path.dirname(path.join(directory,file)),{recursive:true});await writeFile(path.join(directory,file),source.get(file));}
+  await verifyFirstPartyRuntime(directory,{variant:'full',sourceFiles:[...source.keys()],readSource:file=>source.get(file)});
+});
+
 test('runtime inventory rejects private data and module leakage into core', () => {
   for (const filename of ['data/account.json', 'certs/ca.key', 'desktop-profile/Cookies', 'modules/assistant/voice-runtime/python.exe']) assert.throws(() => assertRuntimePath(filename, 'full'));
   for (const filename of ['modules/freecamera/module.json', 'models/model.onnx', 'node_modules/sharp/package.json', 'node_modules/ws/index.js']) assert.throws(() => assertRuntimePath(filename, 'core'));
   assert.doesNotThrow(() => assertRuntimePath('node_modules/node-forge/lib/forge.js', 'core'));
+});
+
+test('native UI package metadata survives runtime staging while preview account data is excluded',async t=>{
+  assert.doesNotThrow(()=>assertPublicSourcePath('Start-ATB-Native.cmd'));
+  assert.throws(()=>assertPublicSourcePath('native-preview/native-packages/package.json'));
+  const directory=await mkdtemp(path.join(tmpdir(),'atb-native-stage-'));t.after(()=>rm(directory,{recursive:true,force:true}));
+  const source=path.join(directory,'source'),target=path.join(directory,'target');
+  for(const name of ['ui','settings-ui','camera-ui','assistant-ui']){
+    await mkdir(path.join(source,'server/native',name),{recursive:true});
+    await writeFile(path.join(source,'server/native',name,'package.json'),JSON.stringify({name:'@atb/dsh-'+name}));
+  }
+  await mkdir(path.join(source,'native-preview'),{recursive:true});
+  await writeFile(path.join(source,'native-preview/private.js'),'private fixture');
+  await copyRuntimeTree(source,target);
+  for(const name of ['ui','settings-ui','camera-ui','assistant-ui'])assert.deepEqual(JSON.parse(await readFile(path.join(target,'server/native',name,'package.json'),'utf8')),{name:'@atb/dsh-'+name});
+  await assert.rejects(access(path.join(target,'native-preview')),{code:'ENOENT'});
 });
 
 test('release provenance rejects altered or missing first-party runtime bytes', async t => {
@@ -66,9 +93,18 @@ test('release provenance includes local synthesis setup, pinned data and desktop
   const source = new Map([
     ['package.json', '{"name":"atb","version":"0.7.0","private":true,"type":"module"}'],
     ['desktop/ui-source.cjs', 'module.exports = {};\n'],
+    ['modules/assistant/server/native/ui/package.json', '{"name":"@atb/dsh-ui"}\n'],
+    ['modules/assistant/server/native/settings-ui/package.json', '{"name":"@atb/dsh-settings-ui"}\n'],
+    ['modules/assistant/server/native/assistant-ui/package.json', '{"name":"@atb/dsh-assistant-ui"}\n'],
+    ['modules/assistant/server/native/camera-ui/package.json', '{"name":"@atb/dsh-camera-ui"}\n'],
+    ['desktop/native-permissions.cjs', 'module.exports = {};\n'],
     ['desktop/tray.cjs', 'module.exports = {};\n'],
     ['modules/assistant/desktop/windows-automation.ps1', '# native UI Automation\n'],
     ['desktop/tray.png', Buffer.from([137,80,78,71])],
+    ['desktop/music.cjs','module.exports = {};\n'],
+    ...['previous','next','pause','play'].map(action=>['desktop/media-'+action+'.png',Buffer.from([137,80,78,71])]),
+    ['modules/assistant/server/native/model-ui/package.json','{"name":"@atb/dsh-model-ui"}\n'],
+    ['modules/assistant/server/native/music-ui/package.json','{"name":"@atb/dsh-music-ui"}\n'],
     ['modules/assistant/scripts/setup-local-tts.py', '# fixed model installer\n'],
     ['modules/assistant/scripts/download-local-tts.js', 'console.log("download");\n'],
     ['modules/assistant/assistant/qwen-tts-capabilities.json', '{}\n'],
@@ -106,6 +142,8 @@ test('clean staging has no private assets and core loads without a modules direc
     const { stage: full } = await stageVariant('full', { stageRoot: directory });
     const fullFiles = await fileList(full);
     assert.ok(fullFiles.includes('modules/assistant/desktop/windows-automation.ps1'));
+    assert.ok(fullFiles.includes('modules/assistant/server/native/camera-ui/package.json'));
+    assert.ok(fullFiles.includes('desktop/native-permissions.cjs'));
     assert.ok(fullFiles.includes('modules/freecamera/models/yolox_tiny.onnx'));
     assert.ok(fullFiles.includes('modules/freecamera/node_modules/onnxruntime-node/package.json'));
     assert.ok(fullFiles.includes('modules/assistant/scripts/setup-assistant-voice.py'));
@@ -119,6 +157,7 @@ test('clean staging has no private assets and core loads without a modules direc
   } else t.diagnostic('Full staging check requires all three modules and the downloaded model; core check still runs.');
   const { stage: core } = await stageVariant('core', { stageRoot: directory });
   const files = await fileList(core);
+  assert.ok(files.includes('desktop/native-permissions.cjs'));
   const { createUiSource } = await import(pathToFileURL(path.join(core, 'desktop/ui-source.cjs')).href);
   assert.equal(createUiSource({ local: () => ({ origin: 'https://localhost:8443' }), selected: () => null, modules: [] }).trustedPage('https://localhost:8443/platform'), true);
   for (const filename of files) assertRuntimePath(filename, 'core');

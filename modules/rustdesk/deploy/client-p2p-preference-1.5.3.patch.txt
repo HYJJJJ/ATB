@@ -1,0 +1,36 @@
+--- a/src/client.rs
++++ b/src/client.rs
+@@ -583,7 +583,9 @@
+             contained,
+         )
+         .boxed();
+-        if has_webrtc_offerer {
++        // Legacy UDP/IPv6 needs the same bounded preference as WebRTC.
++        // Otherwise a ready TCP relay cancels an acknowledged KCP punch.
++        if has_webrtc_offerer || udp.0.is_some() {
+             return race_transports_prefer_webrtc(
+                 preferred_fut,
+                 vec![fallback_fut],
+@@ -1186,8 +1188,20 @@
+                                 .await
+                             }
+                         } else {
+-                            // Run all connection attempts concurrently, take the first success.
+-                            select_ok(connect_futures).await.map(|r| r.0)
++                            // IPv6 KCP may still be handshaking when the relay is ready.
++                            // Bound its preference; retain relay-only and policy behavior.
++                            if connect_futures.len() > 1 && !interface.is_policy_relay() {
++                                let preferred = connect_futures.remove(0);
++                                race_transports_prefer_webrtc(
++                                    preferred,
++                                    connect_futures,
++                                    Self::relay_fallback_delay_ms(),
++                                    |result| result.3,
++                                )
++                                .await
++                            } else {
++                                select_ok(connect_futures).await.map(|r| r.0)
++                            }
+                         };
+                         if let Some(stop) = webrtc_bridge_stop {
+                             let _ = stop.send(());

@@ -30,4 +30,6 @@ test('explicit image loader refuses internal destinations and requires a real bo
  assert.equal(imageTarget('https://images.example.com/a.png').hostname,'images.example.com');
  const fake=Buffer.from('<svg onload="alert(1)"/>');assert.throws(()=>readRaster(fake,'image/png'));assert.throws(()=>readRaster(Buffer.alloc(4*1024*1024+1),'image/png'));
  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jNn8AAAAASUVORK5CYII=','base64');assert.equal(readRaster(png,'image/png').mime,'image/png');
+ const gif=Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==','base64');assert.equal(readRaster(gif,'image/gif').mime,'image/gif');
+ assert.throws(()=>readRaster(Buffer.from('GIF89a<script>'),'image/gif'),'a signature alone is not a complete GIF');
 });

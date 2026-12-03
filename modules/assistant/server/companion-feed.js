@@ -14,7 +14,8 @@ export function readRaster(bytes, mime) {
   const png = type === 'image/png' && bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
   const jpeg = type === 'image/jpeg' && bytes[0] === 255 && bytes[1] === 216 && bytes.at(-2) === 255 && bytes.at(-1) === 217;
   const webp = type === 'image/webp' && bytes.subarray(0,4).toString() === 'RIFF' && bytes.subarray(8,12).toString() === 'WEBP';
-  if (!png && !jpeg && !webp) throw Error('仅支持 PNG、JPEG、WebP 图片');
+  const gif = type === 'image/gif' && bytes.length>=14 && ['GIF87a','GIF89a'].includes(bytes.subarray(0,6).toString()) && bytes.at(-1)===59;
+  if (!png && !jpeg && !webp && !gif) throw Error('仅支持 PNG、JPEG、WebP、GIF 图片');
   return { bytes, mime: type };
 }
 function clean(value = '') {

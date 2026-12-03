@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import net from 'node:net';
 import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
 import createModule from '../server/index.js';
 import { AccountStore, SESSION_COOKIE } from '../../../server/accounts.js';
 
@@ -22,7 +23,31 @@ async function harness(t, serverSettings = settings, role = 'admin') {
 }
 test('all configuration, export and health routes require the platform session', async t => {
   const { url } = await harness(t);
-  for (const route of ['config', 'export', 'status']) assert.equal((await fetch(`${url}/api/rustdesk/${route}`)).status, 401);
+  for (const route of ['config', 'export', 'status', 'performance-script', 'udp-profile']) assert.equal((await fetch(`${url}/api/rustdesk/${route}`)).status, 401);
+});
+
+test('profile download serves only the fixed module script, with authentication and attachment headers', async t => {
+  const { url, headers } = await harness(t);
+  const endpoint = `${url}/api/rustdesk/performance-script`;
+  const response = await fetch(endpoint, { headers });
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-disposition'), /attachment; filename="Optimize-Windows-Client.ps1"/);
+  assert.equal(await response.text(), await readFile(new URL('../deploy/Optimize-Windows-Client.ps1', import.meta.url), 'utf8'));
+  const head = await fetch(endpoint, { method: 'HEAD', headers });
+  assert.equal(head.status, 200); assert.equal(await head.text(), '');
+  assert.equal((await fetch(`${endpoint}/other-file`, { headers })).status, 404);
+  assert.equal((await fetch(endpoint, { method: 'POST', headers: { ...headers, origin: url } })).status, 405);
+});
+test('UDP profile download is fixed, authenticated and read-only', async t => {
+  const { url, headers } = await harness(t);
+  const endpoint = `${url}/api/rustdesk/udp-profile`;
+  const response = await fetch(endpoint, { headers });
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-disposition'), /attachment; filename="Enable-UDP-P2P.ps1"/);
+  assert.equal(await response.text(), await readFile(new URL('../deploy/Enable-UDP-P2P.ps1', import.meta.url), 'utf8'));
+  assert.equal((await fetch(endpoint, { method: 'HEAD', headers })).status, 200);
+  assert.equal((await fetch(`${endpoint}/other`, { headers })).status, 404);
+  assert.equal((await fetch(endpoint, { method: 'POST', headers: { ...headers, origin: url } })).status, 405);
 });
 test('public configuration follows shared settings and explains irregular NAT mappings without secrets', async t => {
   const { url, headers } = await harness(t);

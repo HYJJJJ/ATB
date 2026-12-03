@@ -11,13 +11,13 @@ const status = (state, text, event) => bridge.call('status', { state, text, even
 let companionLevelAt = 0;
 const companionEvent = (type, value = {}) => bridge.call('companion', {type,account:username || '',...value}).catch(()=>{});
 async function api(url, body, signal) {
-  const timeout = url === '/api/assistant/opportunity' ? 28000 : url === '/api/assistant/chat' ? 65000 : 10000;
+  const timeout = url === '/api/assistant/opportunity' ? 28000 : url === '/api/assistant/chat'||url.startsWith('/api/assistant/native/speech/') ? 65000 : 10000;
   const response = await fetch(url, { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout), ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
   const result = await response.json(); if (!response.ok) throw Error(result.error || '后台请求失败'); return result;
 }
 const chatHistory = createChatHistory({onChange(_messages,{cleared}){if(cleared)void cancelInteraction();}});
 const conversation = createPresenceConversation({ request: api, history: chatHistory });
-const voice = createAssistantVoice({ api, native: { voice: (action, options) => bridge.call('voice', { action, ...options }) },
+const voice = createAssistantVoice({ api,useNativeRecognition:()=>assistantSettings?.nativeEnabled===true, native: { voice: (action, options) => bridge.call('voice', { action, ...options }) },
   canChat: () => Boolean(settings?.followUp && activePerson?.isSelf),
   async sendMessage(text, options) {
     settings.lastInteraction = Date.now();

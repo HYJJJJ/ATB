@@ -149,7 +149,7 @@ export class VoiceRuntime {
     if (!this.#lease || this.#lease.owner !== owner || this.#lease.id !== leaseId) throw Error('语音连接已失效，请重新开始');
     this.#lease.beat = Date.now();
   }
-  prepare(owner) {
+  prepare(owner, {recognition='legacy'} = {}) {
     if (this.#preparing) return this.#preparing.task;
     const item = { owner, cancelled: false };
     this.#preparing = item;
@@ -158,8 +158,8 @@ export class VoiceRuntime {
       if (item.cancelled) throw Error('语音准备已取消');
       if (!settings.enabled) return { prepared: false, reason: 'disabled' };
       if (this.#lease || this.#child && !this.#resident) return { prepared: false, reason: 'busy' };
-      if (!this.#child || !this.#resident?.recognition) {
-        const opened = await this.#open(owner, { mode: 'conversation' });
+      if (!this.#child || recognition!=='dsh'&&!this.#resident?.recognition) {
+        const opened = await this.#open(owner, { mode: 'conversation',recognition });
         if (item.cancelled) throw Error('语音准备已取消');
         await this.close(owner, opened.leaseId, { keepWarm: true });
       }
@@ -177,23 +177,26 @@ export class VoiceRuntime {
     }
     return this.#open(owner, options);
   }
-  async #open(owner, { leaseId = randomUUID(), mode = 'conversation' } = {}) {
+  async #open(owner, { leaseId = randomUUID(), mode = 'conversation', recognition='legacy' } = {}) {
     this.#ensureTimer();
     if (!['conversation', 'synthesis', 'wake'].includes(mode)) throw Error('语音模式无效');
+    if (!['legacy','dsh'].includes(recognition)) throw Error('语音识别模式无效');
+    const localRecognition=mode!=='synthesis'&&recognition!=='dsh';
     if (typeof leaseId !== 'string' || !/^[a-zA-Z0-9-]{16,80}$/.test(leaseId)) throw Error('语音连接标识无效');
     if (this.#cancelled.get(`${owner}:${leaseId}`) > Date.now()) throw Error('语音启动已取消');
     if (this.#lease || this.#child && !this.#resident) throw Error('另一窗口正在使用或释放本机语音');
-    const epoch = ++this.#epoch, lease = { id: leaseId, owner, beat: Date.now(), mode, ready: false };
+    const epoch = ++this.#epoch, lease = { id: leaseId, owner, beat: Date.now(), mode, recognition, ready: false };
     this.#lease = lease;
     try {
       const settings = await this.#savedSettings(); lease.provider = settings.provider;
       if (mode !== 'synthesis' && !settings.enabled) throw Error('请先开启语音功能');
       if (mode === 'wake' && !settings.wakeEnabled) throw Error('语音唤醒已关闭');
+      if (mode==='wake'&&recognition==='dsh') {lease.ready=true;return {...this.state,leaseId:lease.id};}
       if (settings.provider === 'volcengine') { const missing = volcengineSetupError(await this.#volcengine()); if (missing) throw Error(missing); }
       if (localProviders.includes(settings.provider) && !await this.localTtsInstalled()) throw Error(`本地 ${localNames[settings.provider]} 模型未安装，请先初始化本地合成模型`);
-      if (!(mode === 'synthesis' && (settings.provider === 'volcengine' || localProviders.includes(settings.provider))) && !(await this.installed(mode))) throw Error('语音运行时尚未安装，请运行语音初始化脚本');
+      if (!(!localRecognition && (settings.provider === 'volcengine' || localProviders.includes(settings.provider))) && !(await this.installed(mode))) throw Error('语音运行时尚未安装，请运行语音初始化脚本');
       if (epoch !== this.#epoch || this.#lease !== lease) throw Error('语音启动已停止');
-      if (mode === 'synthesis' && settings.provider === 'volcengine') { if (this.#resident) this.#resident.owner = owner; lease.ready = true; return { ...this.state, leaseId: lease.id }; }
+      if (!localRecognition && settings.provider === 'volcengine') { if (this.#resident) this.#resident.owner = owner; lease.ready = true; return { ...this.state, leaseId: lease.id }; }
     } catch (error) { if (this.#lease === lease) this.#lease = null; throw error; }
     if (this.#child && this.#resident) {
       const child = this.#child;
@@ -202,7 +205,7 @@ export class VoiceRuntime {
         // serialize the next job behind it without rebuilding the model.
         await Promise.all([...this.#pending.values()].map(item => item.done));
         if (epoch !== this.#epoch || this.#lease !== lease || this.#child !== child) throw Error('语音启动已停止');
-        if (mode !== 'synthesis' && !this.#resident.recognition) {
+        if (localRecognition && !this.#resident.recognition) {
           await this.#request('recognition-open', {});
           this.#resident.recognition = true;
         }
@@ -212,7 +215,7 @@ export class VoiceRuntime {
         return { ...this.state, leaseId: lease.id, reused: true };
       } catch (error) { if (this.#lease === lease) await this.close(); throw error; }
     }
-    const child = spawn(lease.provider === 'qwen3tts' ? this.qwenCommand : localProviders.includes(lease.provider) ? this.ttsCommand : this.command, [this.worker, '--model-dir', this.modelDir, '--tts-provider', lease.provider, '--tts-model-dir', path.join(this.ttsModelDir, localDirectories[lease.provider] || ''), ...(mode === 'synthesis' ? ['--synthesis-only'] : [])], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: workerEnvironment() });
+    const child = spawn(lease.provider === 'qwen3tts' ? this.qwenCommand : localProviders.includes(lease.provider) ? this.ttsCommand : this.command, [this.worker, '--model-dir', this.modelDir, '--tts-provider', lease.provider, '--tts-model-dir', path.join(this.ttsModelDir, localDirectories[lease.provider] || ''), ...(!localRecognition ? ['--synthesis-only'] : [])], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: workerEnvironment() });
     this.#child = child; child.stderr.resume(); child.stdin.on('error', () => {});
     const lines = createInterface({ input: child.stdout });
     let readyResolve, readyReject, readyTimer;
@@ -247,7 +250,7 @@ export class VoiceRuntime {
     });
     child.once('error', failed); child.once('exit', () => { lines.close(); failed(); });
     this.#opening = ready;
-    try { await ready; if (epoch !== this.#epoch || this.#child !== child) throw Error('语音启动已停止'); lease.ready = true; lease.beat = Date.now(); this.#resident = { provider: lease.provider, owner, backend: lease.backend, recognition: mode !== 'synthesis' }; return { ...this.state, leaseId: lease.id, reused: false }; }
+    try { await ready; if (epoch !== this.#epoch || this.#child !== child) throw Error('语音启动已停止'); lease.ready = true; lease.beat = Date.now(); this.#resident = { provider: lease.provider, owner, backend: lease.backend, recognition: localRecognition }; return { ...this.state, leaseId: lease.id, reused: false }; }
     catch (error) { if (this.#child === child) await this.close(); throw error; }
     finally { clearTimeout(readyTimer); if (this.#opening === ready) this.#opening = null; }
   }
@@ -265,6 +268,7 @@ export class VoiceRuntime {
   }
   async transcribe(owner, { leaseId, pcm }) {
     this.#authorize(owner, leaseId);
+    if(this.#lease.recognition==='dsh')throw Error('当前识别由DSH语音输入服务处理');
     if (this.#lease.mode === 'synthesis') throw Error('当前会话仅支持朗读，请开始语音对话后使用识别');
     if (typeof pcm !== 'string' || pcm.length < 1600 || pcm.length > 1280000 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(pcm)) throw Error('音频格式或长度无效，最长30秒');
     const bytes = Buffer.from(pcm, 'base64'); if (bytes.length % 2 || bytes.length > 960000) throw Error('音频格式无效');
@@ -321,10 +325,10 @@ export class VoiceRuntime {
       }
       config = await this.#volcengine();
       if (settings.provider !== 'volcengine') throw Error('当前服务不使用火山流式语音');
-      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(this.requestTimeoutMs)]);
-      signal.addEventListener('abort', () => item.queue.fail(signal.reason?.name === 'TimeoutError' ? Error('语音合成超时') : new DOMException('语音已停止', 'AbortError')), { once: true });
+      const signal = controller.signal;
+      signal.addEventListener('abort', () => item.queue.fail(new DOMException('语音已停止', 'AbortError')), { once: true });
       item.session = await openVolcengineTts({ voice: settings.voice, rate: settings.rate, volume: settings.volume, pitch: settings.pitch, config, signal,
-        request: this.ttsRequest, connect: this.ttsConnect, onAudio: async bytes => {
+        request: this.ttsRequest, connect: this.ttsConnect, timeoutMs: this.requestTimeoutMs, onAudio: async bytes => {
           this.#authorize(owner, leaseId); await item.queue.write(bytes); this.#authorize(owner, leaseId);
         } });
       item.session.done.then(() => {

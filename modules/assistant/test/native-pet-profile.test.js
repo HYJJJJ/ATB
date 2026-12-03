@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,readFile,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {prepareNativeProfile,nativeProfilePatch} from '../server/native/profile.js';
+
+test('pet installs once in account profile and preserves later disable, removal and configuration',async t=>{
+  const home=await mkdtemp(path.join(tmpdir(),'atb-pet-profile-'));
+  t.after(()=>rm(home,{recursive:true,force:true,maxRetries:5,retryDelay:100}));
+  const petPath=path.join(home,'packages','dsh-pet');await mkdir(petPath,{recursive:true});
+  await writeFile(path.join(petPath,'package.json'),JSON.stringify({name:'dsh-pet',version:'0.4.9'}));
+  const {directory}=await prepareNativeProfile(home,{petPath});
+  const manifestFile=path.join(directory,'package.json');
+  const first=JSON.parse(await readFile(manifestFile));
+  assert.ok(first.dsh.profile.bundles.includes('dsh-pet'),'pet must be installed, not merely researched');
+  const configFile=path.join(home,'dsh-pet','main-config.jsonc');
+  const config=JSON.parse(await readFile(configFile));
+  assert.equal(config.pets.length,1);assert.equal(config.pets[0].display,'desktop');
+  assert.equal(config.pets[0].whisperEnabled,false);assert.equal(config.voiceEnabled,false);
+  assert.equal(config.pets[0].workStatusEnabled,false,'completion notifications must not hide spoken replies');
+  assert.equal(config.speechProvider,'dsh');
+  assert.deepEqual(config.font,{family:'yahei',size:24,followPet:false});
+  first.dsh.profile.bundles=first.dsh.profile.bundles.filter(name=>name!=='dsh-pet');
+  delete first.dependencies['dsh-pet'];await writeFile(manifestFile,JSON.stringify(first));
+  await writeFile(configFile,'{"pets":[],"voiceEnabled":false}');
+  await prepareNativeProfile(home,{petPath});
+  assert.ok(!JSON.parse(await readFile(manifestFile)).dsh.profile.bundles.includes('dsh-pet'));
+  assert.equal(await readFile(configFile,'utf8'),'{"pets":[],"voiceEnabled":false}');
+  assert.ok(!nativeProfilePatch({petPath}).some(row=>row.id==='dsh-pet'),'do not override plugin-manager disable or reinstall it');
+});

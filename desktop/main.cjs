@@ -2,14 +2,20 @@ const { app, BrowserWindow, ipcMain, dialog, Notification, Menu } = require('ele
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { readFile } = require('node:fs/promises');
-const { mkdirSync } = require('node:fs');
+const { mkdirSync, existsSync } = require('node:fs');
 const { certificateMatches, isTrustedUrl } = require('./trust.cjs');
 const { loadDesktopModules } = require('./module-host.cjs');
 const { connectLocalService, connectRemoteService, validateRoot, loadConnectionProfile, saveConnectionProfile } = require('./service.cjs');
 const { createUiSource } = require('./ui-source.cjs');
 const { createDesktopTray } = require('./tray.cjs');
+const {createMusicControls,musicActionFromArgs}=require('./music.cjs');
+let musicControls;
+const { nativeAudioPermission } = require('./native-permissions.cjs');
 
 const projectRoot = path.resolve(__dirname, '..');
+// Packaged full builds use the same native assistant as the source launcher.
+// An explicit environment setting still selects the compatibility interface.
+if (app.isPackaged && process.env.ATB_NATIVE_ASSISTANT === undefined && existsSync(path.join(projectRoot, 'modules/assistant/module.json'))) process.env.ATB_NATIVE_ASSISTANT = '1';
 let nativeModules;
 const saving = new Set();
 const notificationTimes = new Map();
@@ -18,6 +24,7 @@ let window;
 let tray;
 let service;
 let uiSource;
+const nativeOrigins=new Set();
 let localService, dataRoot, profileFile, pendingCa = '', settingsError = '', pageMode = 'settings', connectionTask;
 let profile = { mode: 'local' };
 let profileWrites = Promise.resolve();
@@ -163,11 +170,19 @@ async function selectConnection(options, persist = true) {
   if (persist && options.mode === 'remote') pendingCa = next.ca;
   profile = nextProfile; service = next; pageMode = 'viewer';
   const module = nativeModules.remoteUi[0];
-  const destination = persist && module ? `${service.origin}${module.entry}` : `${localService.origin}/platform`;
+  const destination = persist && module ? `${service.origin}${module.entry}` : `${localService.origin}${process.env.ATB_NATIVE_ASSISTANT==='1'?'/modules/assistant/native.html':'/platform'}`;
   await window.loadURL(destination);
   window.webContents.navigationHistory.clear();
 }
 function installConnectionBridge() {
+  handle('atb:native-assistant',async()=>{
+    if(process.env.ATB_NATIVE_ASSISTANT!=='1'||!localService)throw Error('原生助手未启用');
+    const response=await window.webContents.session.fetch(localService.origin+'/api/assistant/native/info',{bypassCustomProtocolHandlers:true,credentials:'include'});
+    if(!response.ok)throw Error('原生助手连接失败，请检查登录状态');
+    const info=await response.json(),url=new URL(info.origin);
+    if(!info.enabled||url.protocol!=='https:'||url.hostname!=='127.0.0.1'||!url.port||new URL(info.url).origin!==url.origin)throw Error('原生助手地址无效');
+    nativeOrigins.clear();nativeOrigins.add(url.origin);return info;
+  });
   handle('atb:connection-settings', async () => {
     if (connectionTask) throw Error('正在切换服务');
     connectionTask = showSettings(); try { await connectionTask; } finally { connectionTask = null; }
@@ -247,6 +262,7 @@ function installNativeBridge() {
   });
   handle('atb:runtime-info', () => ({ version: app.getVersion(), interfaceSource: 'local', preview: !app.isPackaged }));
   handle('atb:notify', notify);
+  handle('atb:music-state',(_owner,value)=>musicControls?.update(value)||{supported:false});
   ipcMain.handle('atb:window', (event, action) => {
     if (pageMode === 'settings') trustedSettings(event);
     else trustedSender(event);
@@ -263,6 +279,16 @@ async function navigateDesktop(page,context={}) {
   const guard=()=>{context.signal?.throwIfAborted();context.check?.();};guard();
   const routes = { main:'/platform', platform:'/platform#settings/general', assistant:'/modules/assistant/#assistant', persona:'/modules/assistant/#assistant', voice:'/modules/assistant/#voice', faces:'/modules/assistant/#faces', model:'/modules/assistant/#model',tools:'/modules/assistant/#tools' };
   if (!routes[page] || !localService || !window || window.isDestroyed() || quitting || connectionTask) return false;
+  if(process.env.ATB_NATIVE_ASSISTANT==='1'){
+    showMain();guard();
+    const shell=localService.origin+'/modules/assistant/native.html',current=new URL(window.webContents.getURL());
+    if(current.origin===localService.origin&&current.pathname==='/modules/assistant/native.html'){
+      window.webContents.send('atb:companion-command',{action:'navigate',page});return true;
+    }
+    if(!await confirmViewerLeave())return false;
+    await finishViewer();guard();if(quitting)return false;
+    pageMode='viewer';await window.loadURL(shell+'?open='+encodeURIComponent(page));return true;
+  }
   showMain(); if (!await confirmViewerLeave()) return false;
   guard();
   await finishViewer(); if (quitting) return false;
@@ -286,7 +312,7 @@ async function openWindow() {
       services: () => ({ local: localService, camera: service }), registerBackground(contents) { backgroundContents.add(contents); return () => backgroundContents.delete(contents); } },
     onError: ({ id, phase }) => console.error(`ATB desktop module ${id}: ${phase} failed`),
   });
-  uiSource = createUiSource({ local: () => localService, selected: () => service, modules: nativeModules.remoteUi });
+  uiSource = createUiSource({ local: () => localService, selected: () => service, modules: nativeModules.remoteUi, nativeOrigins:()=>nativeOrigins });
   window = new BrowserWindow({
     title: 'ATB', width: 1240, height: 860, minWidth: 860, minHeight: 620,
     frame: false,
@@ -325,10 +351,11 @@ async function openWindow() {
   webContents.session.setPermissionRequestHandler((contents, permission, callback, details) => {
     const allowed = permission === 'fullscreen' || (permission === 'media' && details.mediaTypes?.length > 0 && details.mediaTypes.every(type => type === 'audio'));
     const background = backgroundContents.has(contents) && ['presence-background.html','companion.html'].some(page => contents.getURL() === `${localService?.origin}/modules/assistant/${page}`);
-    callback(Boolean((background || pageMode === 'viewer' && contents === webContents) && details.isMainFrame !== false && allowed && uiSource.trustedPage(details.requestingUrl || contents.getURL())));
+    const nativeAudio=pageMode==='viewer'&&contents===webContents&&nativeAudioPermission({owner:contents,shell:localService?.origin+'/modules/assistant/native.html',nativeOrigins,requestingUrl:details.requestingUrl,permission,mediaTypes:details.mediaTypes});
+    callback(Boolean(nativeAudio||(background || pageMode === 'viewer' && contents === webContents) && details.isMainFrame !== false && allowed && uiSource.trustedPage(details.requestingUrl || contents.getURL())));
   });
   webContents.session.setPermissionCheckHandler((contents, permission, requestingOrigin, details) =>
-    Boolean((backgroundContents.has(contents) && ['presence-background.html','companion.html'].some(page => contents.getURL() === `${localService?.origin}/modules/assistant/${page}`) || pageMode === 'viewer' && contents === webContents) && (permission === 'fullscreen' || (permission === 'media' && details.mediaType === 'audio')) && uiSource.trustedRequest(requestingOrigin)));
+    Boolean(pageMode==='viewer'&&contents===webContents&&nativeAudioPermission({owner:contents,shell:localService?.origin+'/modules/assistant/native.html',nativeOrigins,requestingUrl:requestingOrigin,permission,mediaType:details.mediaType})||(backgroundContents.has(contents) && ['presence-background.html','companion.html'].some(page => contents.getURL() === `${localService?.origin}/modules/assistant/${page}`) || pageMode === 'viewer' && contents === webContents) && (permission === 'fullscreen' || (permission === 'media' && details.mediaType === 'audio')) && uiSource.trustedPage(requestingOrigin)));
   webContents.session.protocol.handle('https', request => {
     const route = uiSource.route(request.url);
     if (route?.redirect) return Response.redirect(route.redirect, 307);
@@ -387,8 +414,17 @@ async function openWindow() {
   installConnectionBridge();
   tray = createDesktopTray({electron:require('electron'),show:showMain,quit:() => app.quit(),open:page => { void navigateDesktop(page).catch(error => console.error('打开快捷入口失败:',error.message)); },
     companion:() => { if(nativeModules.hasModule?.('assistant')) void nativeModules.invoke('assistant','companion',window.webContents.id,{action:'toggle'}).catch(error => console.error('切换桌面助手失败:',error.message)); }});
+  musicControls=createMusicControls({app,window:()=>window,nativeImage:require('electron').nativeImage,dispatch:action=>{if(window&&!window.isDestroyed())window.webContents.send('atb:music-control',action);},onMenu:items=>tray?.updateMusic(items)});
   if (settingsError) await showSettings(settingsError);
   else {
+    if (app.isPackaged && process.env.ATB_NATIVE_ASSISTANT === '1') {
+      settingsError = '首次启动正在准备原生插件市场与桌面助手，请保持网络连接。';
+      await window.loadFile(settingsFile);
+      window.show();
+      const { setupNativeMarket } = await import(require('node:url').pathToFileURL(path.join(projectRoot, 'modules/assistant/scripts/setup-native-market.js')).href);
+      await setupNativeMarket(dataRoot);
+      settingsError = '';
+    }
     connectionTask = selectConnection({ mode: profile.mode, address: profile.origin, savedOrigin: profile.mode === 'remote' ? profile.origin : undefined }, false);
     try { await connectionTask; } catch (error) { await showSettings(error.message); }
     finally { connectionTask = null; }
@@ -424,6 +460,7 @@ app.on('before-quit', event => {
       finally { clearTimeout(timer); }
     }
     await nativeModules?.close();
+    musicControls?.close();
     tray?.close();
     await localService?.close();
   })().catch(error => console.error('关闭服务失败:', error.message)).finally(() => {
@@ -434,7 +471,8 @@ app.on('before-quit', event => {
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', () => {
+  app.on('second-instance', (_event,args) => {
+    if(musicActionFromArgs(args)){musicControls?.fromArgs(args);return;}
     if (window?.isMinimized()) window.restore();
     window?.show(); window?.focus();
   });

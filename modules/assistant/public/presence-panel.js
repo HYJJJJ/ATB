@@ -1,6 +1,7 @@
 import { validatePresencePolicy, presenceGreeting, presenceContext, quietReason } from './presence-state.js';
 export function createPresencePanel({ api, voice, onDirty = () => {}, onResult = () => {} }) {
   const desktop = window.atbDesktop;
+  const embedded = document.documentElement.classList.contains('atb-dsh-presence-settings');
   const host = document.createElement('details'); host.className = 'card atb-settings-section presence-settings model-form'; host.open = true;
   host.innerHTML = `<summary>到场问候与免打扰</summary><div class="atb-settings-body settings"><p class="field-help">在人脸管理页录入人物后，在本机后台识别所选监控画面。连续确认约2秒后问候；短暂遮挡不重复，连续离场1分钟后才能再次到场，每人问候至少间隔5分钟。不从外貌判断精神状态。</p><p data-status role="status">正在读取…</p><p><a href="#faces" class="text-link">打开人脸管理 → 新增人物、姓名与关系</a></p><label>监控摄像头<select data-camera><option value="">请选择已登记摄像头</option></select></label><p class="field-help">使用桌面当前选择的监控服务。远程监控需先在 FreeCamera 登录。切换服务后请重新选择摄像头。</p><label>声音输出<select data-output><option value="">系统默认输出设备</option></select></label><label>统一问候语（人物专属问候优先）<input data-greeting maxlength="200" value="你好，{name}，欢迎回来。"></label><label class="check"><input data-follow type="checkbox">本人到场问候后开启麦克风，接续现有语音对话</label><label class="check"><input data-enabled type="checkbox">开启后台人物识别与到场问候</label><div class="form-actions"><button data-refresh class="secondary" type="button">刷新设备和运行状态</button><button data-test class="quiet" type="button">试听问候</button></div><p class="field-help">“试听问候”朗读当前问候模板与时间日程预览，不运行人脸识别。“刷新设备和运行状态”重新获取摄像头、声音输出设备与后台识别状态，保留未保存的输入。</p><ol data-history class="field-help"></ol></div>`;
   document.querySelector('#page-voice').append(host);
@@ -117,12 +118,22 @@ export function createPresencePanel({ api, voice, onDirty = () => {}, onResult =
     if (editVersion === snapshot.edit) editing = false;
     onDirty(); await updateStatus();
   }
+  if (embedded) {
+    const saveButton = document.createElement('button'); saveButton.type = 'button'; saveButton.className = 'primary'; saveButton.dataset.presenceSave = ''; saveButton.textContent = '保存到场设置';
+    actions.querySelector('.voice-action-buttons').prepend(saveButton);
+    saveButton.onclick = async () => {
+      saveButton.disabled = true;
+      try { await save(); result(editing ? '到场设置已保存，新的修改尚未保存' : '到场设置已保存'); }
+      catch (error) { result(error.message); }
+      finally { saveButton.disabled = !desktop?.hasModule('assistant'); }
+    };
+  }
   $('refresh').onclick = () => void load();
   $('test').onclick = async () => { try { voice.setOutputDevice($('output').value); const completed = await voice.read(presenceGreeting(greetingDraft())); result(completed ? '试听完成' : '试听已停止'); } catch (error) { result(error.message); } };
   async function snooze(minutes) { try { const next = await api('/api/assistant/presence', { action: 'snooze', minutes }); settings.snoozeUntil = next.snoozeUntil; if (minutes) await native('pause'); await updateStatus(); result(minutes ? `主动互动已暂停${minutes}分钟` : '已恢复，仍遵守免打扰时段与频率限制'); } catch (error) { result(error.message); } }
   $('snooze30').onclick = () => void snooze(30); $('snooze120').onclick = () => void snooze(120); $('resume').onclick = () => void snooze(0);
   $('stopvoice').onclick = () => void snooze(30);
-  if (!desktop?.hasModule('assistant')) { for (const control of [...host.querySelectorAll('button,input,select,textarea'), $('refresh'), $('test')]) control.disabled = true; $('status').textContent = '后台到场问候目前仅支持 ATB 桌面端，请在桌面端设置。'; }
+  if (!desktop?.hasModule('assistant')) { for (const control of [...host.querySelectorAll('button,input,select,textarea'), $('refresh'), $('test'), ...actions.querySelectorAll('[data-presence-save]')]) control.disabled = true; $('status').textContent = '后台到场问候目前仅支持 ATB 桌面端，请在桌面端设置。'; }
   return {
     get dirty() { return editing; },
     prepare, save,

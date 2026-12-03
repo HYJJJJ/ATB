@@ -15,6 +15,8 @@ import { createAiProfileDrafts, fillAiProviderOptions, applyAiPresetControls } f
 import { createToolsPanel } from './tools-panel.js';
 import { createChatHistory } from './chat-history.js';
 const $ = id => document.getElementById(id);
+const embeddedPresence = window.parent !== window && new URLSearchParams(location.search).get('embed') === 'dsh' && new URLSearchParams(location.search).get('settings') === 'presence';
+if (embeddedPresence) document.documentElement.classList.add('atb-dsh-presence-settings');
 const voicePicker = createVoicePicker($('voice-name'), { openAtStart: () => $('voice-provider').value === 'chattts' });
 const isLocalTts = provider => ['chattts', 'qwen3tts'].includes(provider);
 const localTtsName = provider => provider === 'qwen3tts' ? 'Qwen3-TTS 0.6B' : 'ChatTTS';
@@ -165,6 +167,7 @@ function syncVoiceOrb(active = assistantVoice.active) {
   button.disabled = !active && $('voice-start').disabled;
 }
 const assistantVoice = createAssistantVoice({
+  ...(embeddedPresence ? { native: null } : {}),
   api, sendMessage, getConversationSettings: () => ({ ...config, proactiveChat: Boolean(config?.proactiveChat && user) }), canInitiateConversation: () => !document.hidden, onInterrupt: stopChat, canChat: () => Boolean(user && config?.hasApiKey && config.model),
   onState({ active, phase, text }) {
     companionEvent('state',{active,phase,text});
@@ -194,7 +197,7 @@ const opportunityClient = createOpportunityClient({ request: api,
     if (assistantVoice.active || voiceStatus?.settings?.enabled) try { await assistantVoice.sayOpportunity(text); } catch { /* Message delivery remains successful if audio is unavailable. */ }
   },
 });
-const opportunityTimer = setInterval(() => void opportunityClient.poll(), 30000);
+const opportunityTimer = embeddedPresence ? undefined : setInterval(() => void opportunityClient.poll(), 30000);
 let opportunityStatusAt = 0;
 async function refreshOpportunities(force = false) {
   if (!user || !force && Date.now() - opportunityStatusAt < 60000) return;
@@ -387,12 +390,12 @@ function connected(value) {
   $('service-status').dataset.state = state;
   $('network-banner').hidden = value;
 }
-async function api(url, data, signal, onDelta, onTool) {
+async function api(url, data, signal, onDelta, onTool, onBeforeAction) {
   const version = authVersion;
   const response = await fetch(url, { signal: signal || AbortSignal.timeout(65000), ...(data === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }) });
   if (response.status === 401 && version === authVersion && !url.startsWith('/api/auth/')) { signedOut('登录已过期，请重新登录'); }
   if (response.ok && onDelta && response.headers.get('content-type')?.includes('application/x-ndjson')) {
-    const toolsUsed=[];const reply=await readChatReply(response,{onDelta,signal,onTool:tool=>{toolsUsed.push(tool);onTool?.(tool);}});return{reply,toolsUsed};
+    const toolsUsed=[];let endConversation=false;const reply=await readChatReply(response,{onDelta,signal,onBeforeAction,acknowledgeAction:token=>{if(version!==authVersion)throw new DOMException('会话已切换','AbortError');return api('/api/assistant/action-played',{token},signal);},onConversationEnd:()=>{endConversation=true;},onTool:tool=>{toolsUsed.push(tool);onTool?.(tool);}});return{reply,toolsUsed,...(endConversation?{endConversation:true}:{})};
   }
   let result; try { result = await response.json(); } catch { throw Error('服务返回异常，请稍后重试'); }
   if (!response.ok) { const error = Error(result.error || '请求失败'); error.status = response.status; throw error; }
@@ -400,6 +403,7 @@ async function api(url, data, signal, onDelta, onTool) {
   return result;
 }
 function show(page, replace = false) {
+  if (embeddedPresence && !['faces', 'voice'].includes(page)) page = 'faces';
   if (!labels[page]) page = 'assistant';
   if (page === 'faces' && user) faceManagement.start();
   if (page === 'tools' && user) void toolsPanel.start();
@@ -531,9 +535,9 @@ async function refreshSession() {
       }
       void refreshVoice();
       void refreshMemory();
-      if (config?.proactiveChat && window.atbDesktop?.hasModule('assistant')) void window.atbDesktop.invokeModule('assistant', 'presence', {action:'start'}).catch(() => {});
+      if (!embeddedPresence && config?.proactiveChat && window.atbDesktop?.hasModule('assistant')) void window.atbDesktop.invokeModule('assistant', 'presence', {action:'start'}).catch(() => {});
       void refreshOpportunities();
-      void opportunityClient.poll();
+      if (!embeddedPresence) void opportunityClient.poll();
       void refreshBalance();
       connected(true);
     } catch { if (version === authVersion) { retryDelay = 1500; connected(false); if (!user) { $('login').hidden = false; $('login-error').textContent = '暂时无法连接服务，正在自动检测恢复。'; } } }
@@ -642,7 +646,7 @@ function renderMessages() {
   if (follow) log.scrollTop = log.scrollHeight;
 }
 $('clear-chat').addEventListener('click', async () => { stopChat(); void assistantVoice.stop(); messages = []; renderMessages(); await chatHistory.clear(); $('chat-error').textContent = ''; });
-async function sendMessage(content, { signal, fromVoice = false, onDelta, proactive = false } = {}) {
+async function sendMessage(content, { signal, fromVoice = false, onDelta, onConversationEnd, onBeforeAction, proactive = false } = {}) {
   if (chatController || !content && !proactive) return;
   opportunityClient.cancel();
   if (fromVoice && !proactive) {
@@ -674,10 +678,11 @@ async function sendMessage(content, { signal, fromVoice = false, onDelta, proact
       if (follow) log.scrollTop = log.scrollHeight;
       onDelta?.(text);
     };
-    const streaming = !fromVoice || Boolean(onDelta);
-    const result = await api('/api/assistant/chat', { messages: history, ...(proactive ? { proactive: true } : {}), ...(streaming ? { stream: true } : {}), model: $('chat-model').value || config.model, turnId: crypto.randomUUID() }, requestSignal, streaming ? delta : undefined, tool=>{if(version===chatVersion&&user)$('chat-state').textContent=toolResultLabel(tool);});
+    const streaming = !fromVoice || Boolean(onDelta||onBeforeAction);
+    const result = await api('/api/assistant/chat', { messages: history, fromVoice, ...(config.nativeEnabled&&fromVoice&&onBeforeAction?{actionAcknowledgement:true}:{}), ...(proactive ? { proactive: true } : {}), ...(streaming ? { stream: true } : {}), model: $('chat-model').value || config.model, turnId: crypto.randomUUID() }, requestSignal, streaming ? delta : undefined, tool=>{if(version===chatVersion&&user)$('chat-state').textContent=toolResultLabel(tool);},onBeforeAction);
     if (version !== chatVersion || !user) return;
     if (result.skipped) return '';
+    if (fromVoice && result.endConversation === true) onConversationEnd?.();
     if (turn) turn.status = 'complete';
     if (partial) {partial.content = result.reply;partial.toolsUsed=result.toolsUsed;partial.status='complete';} else messages.push({ role: 'assistant', content: result.reply,toolsUsed:result.toolsUsed,status:'complete' });
     companionEvent('reply',{text:result.reply});

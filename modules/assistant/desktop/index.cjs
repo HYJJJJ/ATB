@@ -7,7 +7,8 @@ function createDesktopModule({ dataRoot, services, registerBackground, navigate,
     return registerDesktopActions(path.join(dataRoot,'data'),require('./agent-actions.cjs').createAgentActions({navigate,confirmDesktopAction}));
   });
   const generations = new Map();
-  const foregroundVoice = new Map(), foregroundAttention = new Set(), wakeVoice = new Map();
+  const foregroundVoice = new Map(), foregroundAttention = new Set(), nativeForeground = new Set(), wakeVoice = new Map();
+  const nativeStateVersions = new Map();
   let lastForegroundInteraction = 0;
   const voiceRuntime = async () => {
     if (closing) throw Error('语音模块已关闭');
@@ -27,13 +28,22 @@ function createDesktopModule({ dataRoot, services, registerBackground, navigate,
   }
   const companionHost = () => companion ??= require('./companion.cjs').createCompanionDesktop({ dataRoot, services, registerBackground, navigate, quit,
     voice: (id, value) => instance.handlers.voice(id, value), suspend: id => instance.suspend(id),
-    isBusy: except => [...foregroundVoice.keys(), ...foregroundAttention].some(id => id !== except),
-    toggleForeground: except => [...foregroundVoice.keys()].some(id => id !== except) ? commandAssistant?.({ action:'toggleVoice' }) === true : false,
+    isBusy: except => [...foregroundVoice.keys(), ...foregroundAttention, ...nativeForeground].some(id => id !== except),
+    toggleForeground: except => [...foregroundVoice.keys(), ...nativeForeground].some(id => id !== except) ? commandAssistant?.({ action:'toggleVoice' }) === true : false,
   });
   const instance = {
     handlers: {
       async companion(owner, options) {
         if (!services) return { supported:false };
+        // The native shell synthesizes through account-bound HTTP, so it has
+        // no desktop voice lease. Keep only its trusted activity notification
+        // here, allowing the widget to forward stop without granting voice RPC.
+        if(options?.action==='event'&&options.event?.type==='state'&&options.event.nativeForeground===true){
+          const revision=Symbol();nativeStateVersions.set(owner,revision);
+          if(options.event.active===true){nativeForeground.add(owner);await suspendWake();await presence?.pause();}
+          else if(nativeForeground.delete(owner))lastForegroundInteraction=Date.now();
+          if(closing||nativeStateVersions.get(owner)!==revision)return {ok:true};
+        }
         return companionHost().invoke(owner, options);
       },
       async presence(owner, options) {
@@ -43,7 +53,7 @@ function createDesktopModule({ dataRoot, services, registerBackground, navigate,
           else if (foregroundAttention.delete(owner)) lastForegroundInteraction = Date.now();
           return { ok: true };
         }
-        presence ??= require('./presence.cjs').createPresenceDesktop({ services, registerBackground, interactionAt: () => lastForegroundInteraction, isBusy: () => foregroundVoice.size > 0 || foregroundAttention.size > 0, suspend: id => instance.suspend(id), voice: (id, value) => instance.handlers.voice(id, value), onCompanion:event => { if(companion)void companion.invoke(null,{action:'event',event}).catch(()=>{}); } });
+        presence ??= require('./presence.cjs').createPresenceDesktop({ services, registerBackground, interactionAt: () => lastForegroundInteraction, isBusy: () => foregroundVoice.size > 0 || foregroundAttention.size > 0 || nativeForeground.size > 0, suspend: id => instance.suspend(id), voice: (id, value) => instance.handlers.voice(id, value), onCompanion:event => { if(companion)void companion.invoke(null,{action:'event',event}).catch(()=>{}); } });
         return presence.invoke(owner, options);
       },
       async voice(owner, { action, ...options } = {}) {
@@ -55,12 +65,12 @@ function createDesktopModule({ dataRoot, services, registerBackground, navigate,
         if (action === 'settings') { const saved = await voice.configure(options); if (!saved.enabled || !saved.wakeEnabled) await suspendWake(); return saved; }
         if (action === 'catalog') return voice.catalog({ refresh: options.refresh === true, provider: options.provider });
         if (action === 'prepare') {
-          if ([...foregroundVoice.keys(), ...foregroundAttention].some(id => id !== owner)) return { prepared:false, reason:'busy' };
-          return voice.prepare(key);
+          if ([...foregroundVoice.keys(), ...foregroundAttention, ...nativeForeground].some(id => id !== owner)) return { prepared:false, reason:'busy' };
+          return voice.prepare(key,options);
         }
         if (action === 'open') {
           if (options.mode === 'wake') throw Error('请通过唤醒入口开启监听');
-          if ([...foregroundVoice.keys()].some(id => id !== owner)) throw Error('另一个入口正在语音对话，请先结束当前对话');
+          if ([...foregroundVoice.keys(), ...nativeForeground].some(id => id !== owner)) throw Error('另一个入口正在语音对话，请先结束当前对话');
           const foreground = !presence?.owns(owner);
           const attempt = Symbol();
           if (foreground) foregroundVoice.set(owner, attempt);
@@ -74,11 +84,11 @@ function createDesktopModule({ dataRoot, services, registerBackground, navigate,
         if (action === 'wakeOpen') {
           await wakeRelease;
           if (closing || generation !== (generations.get(owner) || 0)) throw Error('唤醒监听已停止');
-          if (foregroundVoice.size || foregroundAttention.size || wakeVoice.size) throw Error('其他入口正在使用语音或处理消息');
+          if (foregroundVoice.size || foregroundAttention.size || nativeForeground.size || wakeVoice.size) throw Error('其他入口正在使用语音或处理消息');
           if (typeof options.leaseId !== 'string') throw Error('唤醒连接标识无效');
           const token = options.leaseId; wakeVoice.set(owner, token);
           try {
-            const opened = await voice.open(key, { leaseId:token, mode:'wake' });
+            const opened = await voice.open(key, { leaseId:token, mode:'wake',recognition:options.recognition });
             if (closing || generation !== (generations.get(owner) || 0) || wakeVoice.get(owner) !== token) { await voice.close(key, token, { keepWarm:true }); throw Error('唤醒监听已停止'); }
             return opened;
           } catch (error) { if (wakeVoice.get(owner) === token) wakeVoice.delete(owner); throw error; }
@@ -96,7 +106,7 @@ function createDesktopModule({ dataRoot, services, registerBackground, navigate,
         throw Error('语音操作无效');
       },
     },
-    async suspend(owner) { wakeVoice.delete(owner); const usedVoice = foregroundVoice.delete(owner), usedAttention = foregroundAttention.delete(owner); if (usedVoice || usedAttention) lastForegroundInteraction = Date.now(); generations.set(owner, (generations.get(owner) || 0) + 1); if (runtime) await (await runtime).close(ownerKey(owner)); },
+    async suspend(owner) { nativeStateVersions.delete(owner);wakeVoice.delete(owner); const usedVoice = foregroundVoice.delete(owner), usedAttention = foregroundAttention.delete(owner), usedNative = nativeForeground.delete(owner); if (usedVoice || usedAttention || usedNative) lastForegroundInteraction = Date.now(); generations.set(owner, (generations.get(owner) || 0) + 1); if (runtime) await (await runtime).close(ownerKey(owner)); },
     async close() { closing = true; await (await actionsReady)(); try { await companion?.close(); } finally { try { await presence?.close(); } finally { if (runtime) await (await runtime).dispose(); } } },
   };
   return instance;

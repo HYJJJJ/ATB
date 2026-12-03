@@ -91,7 +91,7 @@ async function saveConnectionProfile(filename, profile) {
 }
 
 async function connectService({ dataRoot, lanIp, httpsPort, httpPort, startServers }) {
-  const origin = `https://${lanIp}:${httpsPort}`;
+  const origin = `https://${process.env.ATB_NATIVE_ASSISTANT==='1'?'127.0.0.1':lanIp}:${httpsPort}`;
   const certDir = path.join(dataRoot, 'certs');
   const caFile = path.join(certDir, 'ca.crt');
   let ca;

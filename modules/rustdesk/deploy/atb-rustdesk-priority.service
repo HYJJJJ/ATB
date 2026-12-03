@@ -1,0 +1,29 @@
+[Unit]
+Description=ATB RustDesk bandwidth priority
+After=network.target atb-rustdesk-hbbr.service
+ConditionPathExists=/opt/freecamera/current/modules/rustdesk/module.json
+ConditionPathExists=/opt/freecamera/current/modules/rustdesk/deploy/activity-monitor.py
+
+[Service]
+Type=simple
+User=root
+Group=freecamera
+ExecStart=/usr/bin/python3 /opt/freecamera/current/modules/rustdesk/deploy/activity-monitor.py
+RuntimeDirectory=atb
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=restart
+Restart=on-failure
+RestartSec=3
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/run/atb
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+MemoryMax=64M
+CPUQuota=10%
+TasksMax=16
+
+[Install]
+WantedBy=multi-user.target

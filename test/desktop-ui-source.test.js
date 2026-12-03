@@ -8,6 +8,17 @@ const home = { origin: 'https://127.0.0.1:8443' };
 const cloud = { origin: 'https://camera.example:9443', remote: true };
 const camera = { id: 'camera', entry: '/modules/camera/', pages: ['/modules/camera/', '/modules/camera/index.html'], assets: ['/modules/camera/', '/modules/camera/index.html', '/camera.js', '/camera.css'], legacyViewer: true };
 
+test('admitted native assistant origins permit assets but never desktop privileges or navigation',()=>{
+  const origins=new Set(['https://127.0.0.1:3541']);
+  const source=createUiSource({local:()=>home,selected:()=>home,modules:[],nativeOrigins:()=>origins});
+  assert.equal(source.trustedRequest('https://127.0.0.1:3541/plugins/atb.js'),true);
+  assert.equal(source.trustedPage('https://127.0.0.1:3541/'),false);
+  assert.equal(source.trustedNavigation('https://127.0.0.1:3541/'),false);
+  assert.equal(source.trustedRequest('https://127.0.0.1:3542/'),false);
+  assert.equal(source.trustedRequest('https://127.0.0.1.evil.invalid:3541/'),false);
+  origins.clear();assert.equal(source.trustedRequest('https://127.0.0.1:3541/'),false);
+});
+
 test('desktop UI routing replaces remote module assets while keeping APIs and WebSockets on their service', () => {
   const source = createUiSource({ local: () => home, selected: () => cloud, modules: [camera] });
   assert.deepEqual(source.route(home.origin + '/modules/camera/?mode=viewer&v=2'), { redirect: cloud.origin + '/modules/camera/?mode=viewer&v=2' });

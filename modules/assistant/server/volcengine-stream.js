@@ -13,16 +13,24 @@ const endpoints = {
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); promise.catch(() => {}); return { promise, resolve, reject }; };
 export async function openVolcengineTts(options) {
   const config = volcenginePatch({}, options.config), missing = volcengineSetupError(config); if (missing) throw Error(missing);
-  const { signal, onAudio, request = fetch, connect = (url, settings) => new WebSocket(url, settings) } = options;
+  const { onAudio, request = fetch, connect = (url, settings) => new WebSocket(url, settings), timeoutMs = 120000 } = options;
+  const deadline = new AbortController();
+  const signal = options.signal ? AbortSignal.any([options.signal, deadline.signal]) : deadline.signal;
   signal?.throwIfAborted();
   const done = deferred(), ready = deferred(), sessionId = randomUUID();
-  let socket, reader, text = '', ended = false, settled = false, complete = false, connected = false, started = false, size = 0, received = 0, logId, closeTimer;
+  let socket, reader, text = '', ended = false, settled = false, complete = false, connected = false, started = false, size = 0, received = 0, logId, closeTimer, idleTimer, draining = false;
+  const maxAudio = options.format === 'mp3' ? 6 * 1024 * 1024 : config.sampleRate * 2 * 30 * 60;
+  const pauseDeadline = () => { clearTimeout(idleTimer); };
+  const progress = () => {
+    pauseDeadline();
+    if (!settled && !draining) { idleTimer = setTimeout(() => deadline.abort(new DOMException('语音服务长时间未返回数据', 'TimeoutError')), timeoutMs); idleTimer.unref(); }
+  };
   const bidirectional = config.method === 'ws-bidirectional', websocket = config.method.startsWith('ws-');
   const headers = synthesisHeaders(config), payload = value => synthesisPayload({ ...options, config }, value);
   payload();
   const send = (event, data = {}) => { if (socket?.readyState !== WebSocket.OPEN) throw new SynthesisError('语音连接已断开'); socket.send(encodeTtsFrame(event, data, sessionId)); };
   const cleanup = () => {
-    clearTimeout(closeTimer); signal?.removeEventListener('abort', aborted);
+    clearTimeout(closeTimer); pauseDeadline(); signal?.removeEventListener('abort', aborted);
     void reader?.cancel().catch(() => {});
     if (socket?.readyState === WebSocket.OPEN) { socket.resume(); socket.close(); closeTimer = setTimeout(() => socket.terminate(), 500); closeTimer.unref(); }
     else if (socket?.readyState === WebSocket.CONNECTING) socket.terminate();
@@ -36,23 +44,29 @@ export async function openVolcengineTts(options) {
     if (settled) return;
     if (!size) { fail(new SynthesisError('火山引擎未返回有效音频')); return; }
     if (!ended) { fail(new SynthesisError('语音响应不完整，输入尚未结束')); return; }
-    complete = settled = true; done.resolve();
+    complete = settled = true; pauseDeadline(); done.resolve();
     if (socket?.readyState === WebSocket.OPEN) { socket.resume(); send(2); closeTimer = setTimeout(cleanup, 800); closeTimer.unref(); }
     else cleanup();
   };
   const acceptAudio = async bytes => {
     if (settled) return;
-    size += bytes.length; if (size > 6 * 1024 * 1024) throw new SynthesisError('合成音频过大，请缩短朗读文字');
-    if (bytes.length) await onAudio?.(bytes);
+    size += bytes.length; if (size > maxAudio) throw new SynthesisError(options.format === 'mp3' ? '合成音频过大，请缩短朗读文字' : '单次语音超过30分钟，请分次朗读');
+    // The player deliberately drains more slowly than the network producer.
+    // Waiting for its bounded queue is healthy backpressure, not provider silence.
+    draining = true; pauseDeadline();
+    try { if (bytes.length) await onAudio?.(bytes); }
+    finally { draining = false; progress(); }
   };
   const aborted = () => {
     if (socket?.readyState === WebSocket.OPEN && bidirectional && started && !complete) { try { send(101); } catch {} }
     fail(new SynthesisError('语音已停止'));
   };
   signal?.addEventListener('abort', aborted, { once: true });
+  progress();
   async function httpRun() {
     try {
       const response = await request(endpoints[config.method], { method: 'POST', redirect: 'error', signal, headers: { ...headers, 'Content-Type': 'application/json', Accept: config.method === 'http-sse' ? 'text/event-stream' : 'application/json' }, body: JSON.stringify(payload(text)) });
+      progress();
       logId = response.headers.get('x-tt-logid');
       if (!response.ok) {
         let detail; try { const body = JSON.parse(await readBoundedText(response, 8192)); detail = body.header || body; } catch {}
@@ -61,6 +75,7 @@ export async function openVolcengineTts(options) {
       if (!response.body) throw new SynthesisError('火山引擎未返回有效音频');
       reader = response.body.getReader(); let buffer = ''; const decoder = new TextDecoder('utf-8', { fatal: true });
       const accept = async raw => {
+        if (raw.length > 1024 * 1024) throw new SynthesisError('语音响应过大，单个数据帧无效');
         if (!raw.trim() || settled) return;
         let frame; try { frame = JSON.parse(raw); } catch { throw new SynthesisError('火山引擎返回的语音格式无效'); }
         if (frame.code === 20000000) { succeed(); return; }
@@ -72,12 +87,13 @@ export async function openVolcengineTts(options) {
       const consume = async final => {
         buffer = buffer.replace(/\r\n/g, '\n'); let end; const separator = config.method === 'http-sse' ? '\n\n' : '\n';
         const frame = line => config.method === 'http-sse' ? line.split('\n').filter(item => item.startsWith('data:')).map(item => item.slice(5).trimStart()).join('\n') : line;
-        while (!settled && (end = buffer.indexOf(separator)) >= 0) { const line = buffer.slice(0, end); buffer = buffer.slice(end + separator.length); await accept(frame(line)); }
+        while (!settled && (end = buffer.indexOf(separator)) >= 0) { if(end>1024*1024)throw new SynthesisError('语音响应过大，单个数据帧无效'); const line = buffer.slice(0, end); buffer = buffer.slice(end + separator.length); await accept(frame(line)); }
+        if (buffer.length > 1024 * 1024) throw new SynthesisError('语音响应过大，单个数据帧无效');
         if (!settled && final && buffer.trim()) { await accept(frame(buffer)); buffer = ''; }
       };
       while (!settled) {
-        const chunk = await reader.read(); signal?.throwIfAborted(); if (chunk.done) { buffer += decoder.decode(); await consume(true); break; }
-        received += chunk.value.byteLength; if (received > 10 * 1024 * 1024) throw new SynthesisError('语音响应过大，请缩短朗读文字');
+        const chunk = await reader.read(); signal?.throwIfAborted(); progress(); if (chunk.done) { buffer += decoder.decode(); await consume(true); break; }
+        received += chunk.value.byteLength; if (received > maxAudio * 2 + 1024 * 1024) throw new SynthesisError('语音响应过大，请缩短朗读文字');
         buffer += decoder.decode(chunk.value, { stream: true }); await consume(false);
       }
       if (!complete && !settled) throw new SynthesisError('语音响应不完整，请重试');
@@ -96,12 +112,13 @@ export async function openVolcengineTts(options) {
       socket.on('error', () => fail(new SynthesisError('连接火山引擎语音失败，请检查网络后重试')));
       let messages = Promise.resolve();
       socket.on('close', () => { void messages.then(() => { if (!complete) fail(new SynthesisError('语音响应不完整，连接已断开')); else cleanup(); }); });
-      socket.on('open', () => { if (settled) return; try { if (bidirectional) send(1); else ready.resolve(); } catch (error) { fail(error); } });
+      socket.on('open', () => { if (settled) return; progress(); try { if (bidirectional) send(1); else ready.resolve(); } catch (error) { fail(error); } });
       const acceptMessage = async (data, isBinary) => {
         if (settled) return;
         try {
           if (!isBinary) throw new SynthesisError('火山引擎返回的语音格式无效');
-          received += data.length; if (received > 10 * 1024 * 1024) throw new SynthesisError('语音响应过大，请缩短朗读文字');
+          progress();
+          received += data.length; if (received > maxAudio * 2 + 1024 * 1024) throw new SynthesisError('语音响应过大，请缩短朗读文字');
           const frame = decodeTtsFrame(data);
           let body;
           if (frame.type !== 11 && frame.payload.length) { try { body = JSON.parse(frame.payload); } catch { throw new SynthesisError('火山引擎返回的语音格式无效'); } }
@@ -131,11 +148,12 @@ export async function openVolcengineTts(options) {
     async write(value) {
       if (settled || ended) throw new SynthesisError('语音输入已结束');
       if (typeof value !== 'string' || (text.length + value.length) > 16000) throw new SynthesisError('朗读文字无效或过长');
-      text += value; if (bidirectional && value) send(200, { ...payload(value), event: 200, namespace: 'BidirectionalTTS' });
+      text += value; if (bidirectional && value) { progress(); send(200, { ...payload(value), event: 200, namespace: 'BidirectionalTTS' }); }
     },
     async finish() {
       if (ended) return; if (settled) throw new SynthesisError('语音输入已结束');
       ended = true; if (!text.trim()) { fail(new SynthesisError('没有可朗读的文字')); return; }
+      progress();
       if (bidirectional) send(102);
       else if (websocket) socket.send(encodeTtsFrame(0, payload(text)));
       else void httpRun();

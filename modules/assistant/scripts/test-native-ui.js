@@ -1,0 +1,202 @@
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {createRequire} from 'node:module';
+import {chromium,_electron as electron} from 'playwright';
+import {startServers} from '../../../server/index.js';
+import {SESSION_COOKIE} from '../../../server/accounts.js';
+const desktop=process.argv.includes('--desktop'),require=createRequire(import.meta.url);
+const root=path.resolve(fileURLToPath(new URL('../../../',import.meta.url))),dir=await mkdtemp(path.join(tmpdir(),'atb-native-ui-')),evidence=path.join(root,'test-results','dsh-native',desktop?'desktop':'ui');let server,browser,app;
+const requests=[],errors=[],consoleErrors=[],networkDiagnostics=[];let phase='boot';
+try{
+  await mkdir(evidence,{recursive:true});
+  server=await startServers({lanIp:'127.0.0.1',httpsPort:0,httpPort:0,relayPort:0,publicOrigin:null,dataDir:path.join(dir,'data'),certDir:path.join(dir,'certs'),nativeAssistant:{enabled:true,modelSource:'atb',marketPath:path.join(root,'native-preview','native-packages','node_modules','dshmarket')},
+    assistantRequest:async(_url,options)=>{const payload=JSON.parse(options.body);requests.push(payload);return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(payload).includes('新会话的语音')?'第二会话测试回复':'原生界面测试回复'}}]}),{headers:{'Content-Type':'application/json'}});}});
+  await server.accounts.setup('native-test','isolated-fixture-only');const session=await server.accounts.login('native-test','isolated-fixture-only');
+  let page,context;
+  if(desktop){
+    const env={...process.env,ATB_NATIVE_ASSISTANT:'1',ATB_DATA_DIR:dir,LAN_IP:'127.0.0.1',HTTPS_PORT:String(server.secure.address().port),HTTP_PORT:String(server.plain.address().port)};delete env.ELECTRON_RUN_AS_NODE;
+    app=await electron.launch({executablePath:require('electron'),args:[root,'--use-fake-device-for-media-stream'],env});page=await app.firstWindow();context=page.context();await page.waitForURL('**/modules/assistant/native.html',{timeout:20000});
+  }else{browser=await chromium.launch({args:["--explicitly-allowed-ports="+server.secure.address().port]});context=await browser.newContext({ignoreHTTPSErrors:true});page=await context.newPage();}
+  await context.addCookies([{name:SESSION_COOKIE,value:session.token,domain:'127.0.0.1',path:'/',secure:true,httpOnly:true,sameSite:'Strict'}]);
+  page.on('pageerror',error=>errors.push(error.message));page.on('console',message=>{if(message.type()==='error')consoleErrors.push(message.text());});
+  page.on('response',response=>{if(response.status()>=400){const url=new URL(response.url());networkDiagnostics.push({phase,status:response.status(),url:url.origin+url.pathname});}});
+  page.on('requestfailed',request=>{const url=new URL(request.url());networkDiagnostics.push({phase,error:request.failure()?.errorText,url:url.origin+url.pathname});});
+  await page.goto(`https://127.0.0.1:${server.secure.address().port}/modules/assistant/native.html`);
+  const ready=await page.waitForFunction(()=>!document.getElementById('native-frame').hidden||!document.getElementById('native-error').hidden,{},{timeout:55000});await ready.dispose();
+  const error=await page.locator('#native-error').textContent();assert.equal(await page.locator('#native-error').isVisible(),false,error);
+  // Removing hidden precedes Chromium's child-frame navigation under load.
+  // Wait for the actual native surface, not just its outer iframe element.
+  await page.frameLocator('#native-frame').getByText('ATB',{exact:true}).first().waitFor({timeout:25000});
+  const native=page.frames().find(item=>item!==page.mainFrame()&&item.url()!=='about:blank');assert.ok(native,'full native frame loaded');
+  await writeFile(path.join(evidence,'early-dom.txt'),await native.locator('body').innerText());
+  await writeFile(path.join(evidence,'early-errors.json'),JSON.stringify({errors,consoleErrors},null,2));
+  await native.getByText('ATB',{exact:true}).first().waitFor({timeout:20000});
+  assert.equal(await native.getByText('ATB',{exact:true}).count(),1,'one ATB sidebar entry');
+  assert.equal(await page.locator('.native-caption').isVisible(),desktop,'only desktop drag strip stays visible');
+  assert.equal(await native.evaluate(()=>document.documentElement.style.getPropertyValue('--dsw-alias-bg-base')),'','ATB does not inject DSH theme tokens');
+  assert.equal(await native.getByText('DSH Local Build',{exact:true}).count(),0,'official DSH brand restored');
+  const preview=native.getByRole('button',{name:/^(继续|Continue)$/});if(await preview.isVisible())await preview.click();
+  await page.screenshot({path:path.join(evidence,'native-desktop.png')});
+  await writeFile(path.join(evidence,'native-dom.txt'),await native.locator('body').innerText());
+  assert.equal(await native.evaluate(()=>Boolean(window.atbDesktop)),false,'native plugin frame has no desktop preload');
+  const info=await page.evaluate(()=>fetch('/api/assistant/native/info').then(r=>r.json()));
+  phase='settings-soft-refresh';
+  await page.evaluate(()=>fetch('/api/assistant/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scope:'model',apiSource:'custom',provider:'custom',baseUrl:'https://example.com/v1',model:'fixture',apiKey:'fixture'})}).then(r=>r.json()));
+  // Saving ATB settings must preserve the native runtime, selected panel and plugin preferences.
+  assert.equal((await page.evaluate(()=>fetch('/api/assistant/native/info').then(r=>r.json()))).origin,info.origin);
+  const chatResult=await page.evaluate(()=>fetch('/api/assistant/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:[{role:'user',content:'语音共享会话测试'}],stream:true})}).then(r=>r.text()));await writeFile(path.join(evidence,'chat-result.txt'),chatResult);
+  const current=page.frames().find(item=>item!==page.mainFrame()&&item.url()!=='about:blank');
+  await current.getByText('语音共享会话测试',{exact:true}).first().waitFor({timeout:15000});
+  await current.getByText('原生界面测试回复',{exact:true}).first().waitFor({timeout:15000});
+  phase='recovered-conversation';
+  assert.equal((await page.evaluate(()=>fetch('/api/assistant/native/info').then(r=>r.json()))).sessionId,info.sessionId);
+  await page.screenshot({path:path.join(evidence,'native-shared-chat.png')});
+  await writeFile(path.join(evidence,'chat-inputs.json'),JSON.stringify(await current.locator('textarea,input,[contenteditable="true"],button').evaluateAll(elements=>elements.map(e=>({tag:e.tagName,role:e.getAttribute('role'),label:e.getAttribute('aria-label'),placeholder:e.getAttribute('placeholder'),text:e.innerText?.slice(0,70)}))),null,2));
+  const composer=current.locator('[contenteditable="true"],textarea').first();
+  await composer.fill('来自原生界面的测试');await composer.press('Enter');
+  await page.waitForFunction(()=>document.getElementById('native-error').hidden);
+  await current.getByText('来自原生界面的测试',{exact:true}).first().waitFor();
+  await page.waitForTimeout(700);
+  const events=await page.evaluate(()=>fetch('/api/assistant/native/events?after=0').then(r=>r.json()));
+  assert.ok(events.events.some(event=>event.type==='user'&&event.source==='native'&&event.text==='来自原生界面的测试'));
+  const second=await page.evaluate(()=>fetch('/api/assistant/native/new',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(r=>r.json()));assert.notEqual(second.sessionId,info.sessionId);
+  await page.evaluate(()=>fetch('/api/assistant/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:[{role:'user',content:'新会话的语音'}],stream:true})}).then(r=>r.text()));
+  await current.getByText('新会话的语音',{exact:true}).first().waitFor();
+  await current.getByText('第二会话测试回复',{exact:true}).first().waitFor();
+  await current.getByText('原生界面测试回复',{exact:true}).first().click();
+  await page.waitForFunction(async id=>(await fetch('/api/assistant/native/info').then(r=>r.json())).sessionId===id,info.sessionId);
+  await page.evaluate(()=>fetch('/api/assistant/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:[{role:'user',content:'切回原生会话后的语音'}],stream:true})}).then(r=>r.text()));
+  await current.getByText('切回原生会话后的语音',{exact:true}).first().waitFor();
+  const registry=await current.evaluate(()=>fetch('/dsh-market/registry',{signal:AbortSignal.timeout(35000)}).then(async response=>({status:response.status,body:await response.json()})).catch(error=>({error:error.message})));
+  await writeFile(path.join(evidence,'catalog-result.json'),JSON.stringify({status:registry.status,error:registry.error||registry.body?.error,plugins:registry.body?.registry?.plugins?.length},null,2));
+  await writeFile(path.join(evidence,'market-dom.txt'),await current.locator('body').innerText());
+  await page.screenshot({path:path.join(evidence,'native-market.png')});
+  const shellUrl=page.url();
+  await current.getByText('ATB',{exact:true}).click();
+  const workspace=current.locator('.atb-dsh-workspace');
+  await workspace.getByRole('region',{name:'ATB 行星主页'}).waitFor();
+  assert.equal(await current.locator('iframe').count(),0,'ATB renders directly in the DSH React document');
+  assert.equal(page.url(),shellUrl,'ATB panel does not navigate top shell');
+  const homeButton=workspace.getByRole('button',{name:'工作区',exact:true});
+  assert.equal(await homeButton.isDisabled(),true,'home breadcrumb cannot reload the home');
+  const checkChrome=async(frame,label)=>{
+    const palette=await frame.locator('body').evaluate(element=>{
+      const probe=document.createElement('i');element.append(probe);
+      const result={};for(const [key,token] of Object.entries({sidebar:'--dsw-specific-sidebar-fill',text:'--dsw-alias-label-primary'})){
+        probe.style.color=getComputedStyle(element).getPropertyValue(token);result[key]=getComputedStyle(probe).color;
+      }probe.remove();return result;
+    });
+    if(desktop){await page.waitForFunction(expected=>getComputedStyle(document.querySelector('.native-caption')).backgroundColor===expected,palette.sidebar,{timeout:3000});}
+    const nav=frame.locator('.atb-workspace-nav');
+    const style=await nav.getByRole('button',{name:'工作区',exact:true}).evaluate(element=>{
+      const style=getComputedStyle(element);return {border:style.borderTopWidth,shadow:style.boxShadow,bg:style.backgroundColor,opacity:style.opacity};
+    });
+    assert.equal(style.border,'0px',label+' workspace breadcrumb uses borderless native navigation');
+    assert.equal(style.shadow,'none',label+' workspace breadcrumb has no inset outline shadow');
+    assert.equal(style.bg,'rgba(0, 0, 0, 0)',label+' workspace breadcrumb has no permanent button fill');
+    assert.equal(style.opacity,'1',label+' current workspace remains legible when disabled');
+  };
+  await checkChrome(current,'light');
+  const orbitNode=workspace.getByRole('button',{name:'选择智能助手',exact:true});
+  await orbitNode.click();
+  assert.equal(await orbitNode.evaluate(e=>getComputedStyle(e).outlineStyle),'none','mouse selection adds no selection border');
+  await page.mouse.move(1200,5);
+  await page.screenshot({path:path.join(evidence,'native-atb-light-workspace.png')});
+  const previousStyle=await current.locator('body').getAttribute('style');
+  await current.evaluate(()=>{for(const [name,color] of Object.entries({'bg-layer-1':'#efe9df','settings-card-fill':'#e8e0d2','bg-layer-2':'#ded4c1','label-primary':'#27231c','label-secondary':'#605847','border-primary':'#b9aa90','button-primary-fill':'#315d47','label-primary-inverted':'#ffffff'}))document.body.style.setProperty('--dsw-alias-'+name,color);});
+  await workspace.evaluate(e=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  assert.equal(await workspace.evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(239, 233, 223)','native home directly inherits actual DSH tokens');
+  assert.equal(await workspace.evaluate(e=>getComputedStyle(e).color),'rgb(39, 35, 28)');
+  await workspace.getByRole('button',{name:'进入模块 ↗',exact:true}).click();
+  const assistant=workspace.getByRole('region',{name:'ATB 智能助手'});
+  await assistant.waitFor();
+  await assistant.locator('#toggle-transcript').click();
+  await assistant.getByText('切回原生会话后的语音',{exact:true}).first().waitFor();
+  assert.equal(page.url(),shellUrl,'assistant planet opens ATB voice panel within the workspace');
+  await assistant.locator('#voice-start').waitFor();
+  await page.evaluate(()=>fetch('/api/assistant/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:[{role:'user',content:'来自ATB原生助手的消息'}],stream:true})}).then(r=>r.text()));
+  await assistant.getByText('来自ATB原生助手的消息',{exact:true}).waitFor();
+  await workspace.getByRole('button',{name:'工作区',exact:true}).click();
+  await workspace.getByRole('button',{name:'选择RustDesk 远程桌面',exact:true}).click();
+  await workspace.getByRole('button',{name:'进入模块 ↗',exact:true}).click();
+  await workspace.getByRole('region',{name:'ATB 远程控制'}).waitFor();
+  assert.equal(await workspace.locator('nav').innerText(),'工作区\n-\n远程控制\n平台设置');
+  assert.equal(await workspace.locator('.card').first().evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(232, 224, 210)');
+  const navTop=await workspace.locator('nav').evaluate(e=>e.getBoundingClientRect().top);
+  await workspace.locator('.atb-rustdesk').evaluate(e=>{e.scrollTop=e.scrollHeight;});
+  assert.equal(await workspace.locator('nav').evaluate(e=>e.getBoundingClientRect().top),navTop);
+  await workspace.getByRole('button',{name:'工作区',exact:true}).click();
+  await workspace.getByRole('button',{name:'选择FreeCamera',exact:true}).click();
+  await workspace.getByRole('button',{name:'进入模块 ↗',exact:true}).click();
+  await workspace.locator('video').waitFor({state:'attached'});
+  assert.equal(await current.locator('iframe').count(),0,'camera is also a native component');
+  await page.screenshot({path:path.join(evidence,'native-atb-camera.png')});
+  await workspace.getByRole('button',{name:'工作区',exact:true}).click();
+  await current.evaluate(style=>{if(style===null)document.body.removeAttribute('style');else document.body.setAttribute('style',style);},previousStyle);
+  assert.equal(await current.evaluate(()=>Boolean(window.atbDesktop)),false,'native frame stays unprivileged');
+  assert.equal((await page.evaluate(()=>fetch('/api/assistant/native/info').then(r=>r.json()))).sessionId,info.sessionId);
+  await writeFile(path.join(evidence,'before-settings-dom.txt'),await current.locator('body').innerText());
+  {
+  const accountMenu=current.getByRole('button',{name:/^(账号菜单|账户菜单|Account menu)$/});
+  if(await accountMenu.isVisible())await accountMenu.click();else await current.getByRole('button',{name:/^(更多|More)$/}).last().click();
+  await writeFile(path.join(evidence,'settings-menu-dom.txt'),await current.locator('body').innerText());
+  const settingsItem=current.getByRole('menuitem',{name:/^(设置|Settings)$/});
+  if(await settingsItem.isVisible())await settingsItem.click();else{const settingsButton=current.getByRole('button',{name:/^(设置|Settings)$/});if(await settingsButton.isVisible())await settingsButton.click();}
+  }
+  await current.getByRole('button',{name:/^(通用设置|通用|General)$/,exact:true}).click();
+  await current.getByRole('button',{name:/^(深色|Dark)$/,exact:true}).click();
+  await current.waitForFunction(()=>document.body.hasAttribute('data-ds-dark-theme'));
+  // A native preference belongs to DSH; ATB must neither reset it nor its session.
+  await page.reload();
+  await page.locator('#native-frame:not([hidden])').waitFor({timeout:55000});
+  const reconnected=page.frameLocator('#native-frame');
+  await reconnected.locator('body[data-ds-dark-theme]').waitFor({timeout:20000});
+  await reconnected.getByText('ATB',{exact:true}).waitFor();
+  await reconnected.getByText('切回原生会话后的语音',{exact:true}).first().waitFor();
+  await reconnected.getByText('ATB',{exact:true}).click();
+  const darkWorkspace=reconnected.locator('.atb-dsh-workspace');
+  await darkWorkspace.getByRole('region',{name:'ATB 行星主页'}).waitFor();
+  await checkChrome(reconnected,'dark');
+  assert.equal(await reconnected.locator('iframe').count(),0);
+  const darkPalette=await reconnected.locator('body').evaluate(e=>({bg:getComputedStyle(e).getPropertyValue('--dsw-alias-bg-layer-1').trim(),text:getComputedStyle(e).getPropertyValue('--dsw-alias-label-primary').trim()}));
+  assert.equal(await darkWorkspace.evaluate((e,colors)=>{const probe=document.createElement('i');document.body.append(probe);const resolved={};for(const [key,color] of Object.entries(colors)){probe.style.color=color;resolved[key]=getComputedStyle(probe).color;}probe.remove();return getComputedStyle(e).backgroundColor===resolved.bg&&getComputedStyle(e).color===resolved.text;},darkPalette),true,'native home inherits persisted DSH dark tokens');
+  await page.screenshot({path:path.join(evidence,'native-atb-dark-workspace.png')});
+  assert.equal((await page.evaluate(()=>fetch('/api/assistant/native/info').then(r=>r.json()))).sessionId,info.sessionId);
+  if(desktop){
+    const nativeFrame=page.frames().find(item=>item!==page.mainFrame()&&new URL(item.url(),'https://invalid/').origin===info.origin);
+    assert.ok(nativeFrame,'native frame persists');
+    const microphone=await nativeFrame.evaluate(async()=>{try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});const live=stream.getAudioTracks().some(track=>track.readyState==='live');stream.getTracks().forEach(track=>track.stop());return {live};}catch(error){return {error:error.name};}});
+    assert.equal(microphone.live,true,'actual Electron permits fake audio capture only in the bound native runtime');
+    const cameraDenied=await nativeFrame.evaluate(async()=>{try{const stream=await navigator.mediaDevices.getUserMedia({video:true});stream.getTracks().forEach(track=>track.stop());return false;}catch{return true;}});
+    assert.equal(cameraDenied,true,'native plugin camera capture stays denied');
+    const companionPage=app.windows().find(window=>window.url().endsWith('/modules/assistant/companion.html'));assert.ok(companionPage,'actual companion window is available');
+    const open=target=>companionPage.evaluate(page=>window.atbCompanion.call('open',{page}),target);
+    await open('voice');await reconnected.locator('.atb-voice-settings .voice-actions').waitFor();
+    await open('model');await reconnected.getByRole('heading',{name:'连接你的模型',exact:true}).waitFor();
+    await open('persona');await reconnected.locator('.atb-persona-settings').waitFor();
+    await open('faces');await reconnected.locator('.face-management').waitFor();
+    await open('platform');await reconnected.getByRole('heading',{name:'平台设置',exact:true}).waitFor();
+    assert.equal(page.url(),shellUrl,'actual companion menu navigation preserves outer native shell');
+    await open('main');await reconnected.getByRole('region',{name:'ATB 行星主页'}).waitFor();
+    await open('assistant');await reconnected.locator('#toggle-transcript').click();await reconnected.getByText('切回原生会话后的语音',{exact:true}).first().waitFor();
+    const win=()=>app.browserWindow(page),controls=page.locator('#atb-window-controls');
+    await controls.getByRole('button',{name:'最大化',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#atb-window-controls').shadowRoot.querySelector('[data-action=maximize]').getAttribute('aria-label')==='还原');
+    assert.equal(await (await win()).evaluate(window=>window.isMaximized()),true);
+    await controls.getByRole('button',{name:'还原',exact:true}).click();assert.equal(await (await win()).evaluate(window=>window.isMaximized()),false);
+    await controls.getByRole('button',{name:'最小化',exact:true}).click();assert.equal(await (await win()).evaluate(window=>window.isMinimized()),true);
+    await (await win()).evaluate(window=>{window.restore();window.show();});
+    const colors=await page.evaluate(()=>({bg:getComputedStyle(document.querySelector('.native-caption')).backgroundColor,fg:getComputedStyle(document.querySelector('#atb-window-controls')).color}));
+    assert.notEqual(colors.bg,'rgb(245, 245, 245)','caption follows native dark theme');
+    await writeFile(path.join(evidence,'caption-colors.json'),JSON.stringify(colors,null,2));
+    await controls.getByRole('button',{name:'关闭',exact:true}).click();assert.equal(await (await win()).evaluate(window=>window.isVisible()),false,'close follows desktop tray hide behavior');
+    await (await win()).evaluate(window=>{window.show();window.focus();});
+  }
+  await page.screenshot({path:path.join(evidence,'native-theme-preserved.png')});
+  assert.deepEqual(errors,[]);
+  await writeFile(path.join(evidence,'result.json'),JSON.stringify({passed:true,errors,consoleErrors,networkDiagnostics,requests:requests.length},null,2));
+  console.log('Native UI: default DSH brand/theme, native React ATB workspace, narrow desktop capability boundary, shared transcript and persistent selection passed.');
+}catch(error){await writeFile(path.join(evidence,'failure.txt'),error.stack);await writeFile(path.join(evidence,'failure-errors.json'),JSON.stringify({errors,consoleErrors},null,2));if(browser){for(const context of browser.contexts())for(const page of context.pages()){await page.screenshot({path:path.join(evidence,'failure.png')}).catch(()=>{});for(const frame of page.frames())if(frame!==page.mainFrame())await writeFile(path.join(evidence,'failure-dom.txt'),await frame.locator('body').innerText()).catch(()=>{});}}throw error;
+}finally{await app?.close();await browser?.close();await server?.close();await rm(dir,{recursive:true,force:true,maxRetries:8,retryDelay:100});}

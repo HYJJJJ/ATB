@@ -11,6 +11,7 @@ try {
 contextBridge.exposeInMainWorld('atbDesktop', Object.freeze({
   isDesktop: true,
   runtimeInfo: () => ipcRenderer.invoke('atb:runtime-info'),
+  nativeAssistant: () => ipcRenderer.invoke('atb:native-assistant'),
   hasModule: id => validId(id) && moduleIds.has(id),
   invokeModule: (id, action, options) => {
     if (!validId(id) || typeof action !== 'string' || action.trim() !== action || !/^[a-z][a-zA-Z0-9-]{0,63}$/.test(action)) return Promise.reject(Error('Invalid module request'));
@@ -23,6 +24,8 @@ contextBridge.exposeInMainWorld('atbDesktop', Object.freeze({
   chooseConnectionCertificate: () => ipcRenderer.invoke('atb:connection-certificate'),
   selectConnection: options => ipcRenderer.invoke('atb:connection-select', options),
   notify: options => ipcRenderer.invoke('atb:notify', options),
+  updateMusic: value => ipcRenderer.invoke('atb:music-state', value),
+  onMusicControl(callback) { const handler=(_event,action)=>callback(action);ipcRenderer.on('atb:music-control',handler);return()=>ipcRenderer.removeListener('atb:music-control',handler); },
   onCompanionCommand(callback) { const handler = (_event, value) => callback(value); ipcRenderer.on('atb:companion-command',handler); return () => ipcRenderer.removeListener('atb:companion-command',handler); },
 }));
 
@@ -34,9 +37,9 @@ window.addEventListener('DOMContentLoaded', () => {
   const shadow = host.attachShadow({ mode: 'open' });
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(`
-    :host{all:initial;position:fixed;top:12px;left:calc(100vw - 116px);height:32px;display:flex;gap:4px;z-index:2147483647;-webkit-app-region:no-drag;color:#b9c5d8;color-scheme:dark}
-    button{all:unset;box-sizing:border-box;width:32px;height:32px;display:grid;place-items:center;border-radius:6px;cursor:pointer;touch-action:manipulation;-webkit-app-region:no-drag}
-    button:hover{background:#ffffff12;color:#edf2f9}button:focus-visible{outline:2px solid #b8cce9;outline-offset:1px}button[data-action=close]:hover{background:#b73b50;color:white}
+    :host{all:initial;position:fixed;top:var(--atb-caption-controls-top,12px);left:calc(100vw - 116px);height:var(--atb-caption-controls-height,32px);display:flex;gap:4px;z-index:2147483647;-webkit-app-region:no-drag;color:var(--native-caption-text,#b9c5d8);color-scheme:dark}
+    button{all:unset;box-sizing:border-box;width:32px;height:var(--atb-caption-controls-height,32px);display:grid;place-items:center;border-radius:6px;cursor:pointer;touch-action:manipulation;-webkit-app-region:no-drag}
+    button:hover{background:var(--native-caption-hover,#ffffff12);color:var(--native-caption-text,#edf2f9)}button:focus-visible{outline:2px solid #b8cce9;outline-offset:1px}button[data-action=close]:hover{background:#b73b50;color:white}
     svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
   `);
   shadow.adoptedStyleSheets = [sheet];

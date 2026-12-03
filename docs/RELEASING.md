@@ -15,3 +15,5 @@
 GitHub Actions 的手动 release 工作流也执行上述构建和校验，只有仓库维护者可触发发布，默认令牌只在发布任务获得 contents:write。不含自动部署服务器步骤。公开库只授予所有者维护权限，公众可浏览和 fork。
 
 代码升级不会自动分发运行数据、证书或密钥。桌面暂未实现自动升级，更新需用户关闭旧程序再运行新包；摄像头旧URL和信令兼容本次模块化版本。云端部署另按私有SERVER档案操作并记录。
+
+0.9.0 full 固定包含 assistant/freecamera/hardware/rustdesk 四模块；hardware 无 desktop 处理器，不能将模块发现数量等同于桌面 IPC 数量。打包保存原生 session-ui 等 manifest、市场和桌宠初始化脚本；固定 RustDesk launcher2 下载及 SHA256 见模块 desktop/client-release.cjs。完整版首次原生启动需联网初始化独立插件目录，测试不得使用维护者私人 profile。

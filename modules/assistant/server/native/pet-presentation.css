@@ -1,0 +1,43 @@
+.pet-bubble.atb-pet-reply {
+  box-sizing: border-box;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--dsh-pet-font-family, 'Microsoft YaHei'), 'Segoe UI Emoji', sans-serif;
+  font-size: max(18px, calc(var(--f) * .7473));
+  transition: opacity .25s ease;
+}
+.atb-pet-reply::after { left: 50%; }
+.atb-pet-content {
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #b8c3d4 transparent;
+  user-select: text;
+}
+.atb-pet-text { white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; }
+.atb-pet-media { display: grid; gap: 8px; }
+.atb-pet-media:empty { display: none; }
+.atb-pet-media button { display: block; width: fit-content; max-width: 100%; padding: 0; margin: 8px auto 0; border: 0; border-radius: 12px; background: transparent; color: #596579; cursor: zoom-in; font: inherit; }
+.atb-pet-media img { display: block; max-width: 100%; max-height: 160px; width: auto; height: auto; object-fit: contain; border-radius: 10px; }
+.atb-pet-media img:not([src]), .atb-pet-media img[hidden] { display: none; }
+.atb-image-expanded .atb-pet-media img { max-height: 420px; }
+.atb-image-expanded .atb-pet-media .pet-bub-img { width: auto; }
+.atb-image-expanded .atb-pet-media button { cursor: zoom-out; }
+.atb-pet-media span { font-size: 13px; }
+.atb-pet-content::-webkit-scrollbar { width: 5px; }
+.atb-pet-content::-webkit-scrollbar-thumb { background: #b8c3d4; border-radius: 5px; }
+.atb-pet-voice-status {
+  position: absolute; z-index: 20; display: flex; align-items: center; gap: 6px;
+  width: max-content; padding: 5px 10px; border: 1px solid #b8dbe9;
+  border-radius: 20px; background: rgba(244,252,255,.96); color: #205d79;
+  font: 600 15px/1.4 'Microsoft YaHei', sans-serif;
+  box-shadow: 0 3px 12px #234d7520; pointer-events: none;
+}
+.atb-pet-voice-status[hidden] { display: none; }
+.atb-pet-voice-status[data-phase="listening"] { border-color: #55b59b; color: #126b51; background: #effff8; }
+.atb-pet-voice-status[data-phase="listening"] .atb-pet-mic { animation: atb-listen 1.2s ease-in-out infinite; }
+.atb-pet-voice-status[data-phase="thinking"], .atb-pet-voice-status[data-phase="transcribing"] { color: #7554a5; border-color: #cbb9e6; }
+@keyframes atb-listen { 50% { transform: scale(1.16); filter: drop-shadow(0 0 4px #51bb97); } }
+@media (prefers-reduced-motion: reduce) { .atb-pet-mic { animation: none !important; } }

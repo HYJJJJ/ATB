@@ -1,6 +1,8 @@
 import {createOpportunityClient} from './opportunity-client.js';
 import {createChatHistory} from './chat-history.js';
 export async function activate({api} = {}) {
+  // The outer native shell owns background opportunities for this embedded view.
+  if(window.parent!==window&&new URLSearchParams(location.search).get('embed')==='dsh')return {close(){}};
   const desktop = window.atbDesktop;
   const request = api || (async (url,body,signal) => { const response=await fetch(url,{signal,...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});if(!response.ok)throw Error('request-failed');return response.json(); });
   let account,settings,presence,closed=false,checking=false,noticeTimer;

@@ -3,6 +3,14 @@ import assert from 'node:assert/strict';
 const frame = text => `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\r\n\r\n`;
 const streaming = body => new Response(body, { headers: { 'content-type': 'text/event-stream' } });
 
+for(const protocol of ['chat','responses'])test(`${protocol} JSON tool calls preserve safe action preamble without speaking arguments`,async()=>{
+  const {readModelRound}=await import('../server/model-stream.js'),spoken=[];
+  const call={id:'test-action',type:'function',function:{name:'web_search',arguments:'{"query":"private query"}'}};
+  const response=Response.json(protocol==='chat'?{choices:[{message:{content:'好，我现在去查询。',tool_calls:[call]}}]}:{output:[{type:'message',content:[{type:'output_text',text:'好，我现在去查询。'}]},{type:'function_call',call_id:call.id,name:call.function.name,arguments:call.function.arguments}]});
+  const result=await readModelRound(response,protocol,{allowTools:true,onDelta:text=>spoken.push(text)});
+  assert.equal(result.answer,'好，我现在去查询。');assert.deepEqual(spoken,['好，我现在去查询。']);assert.equal(result.calls.length,1);
+});
+
 test('cancellation releases a provider stream even when no more bytes arrive', async () => {
   const {readModelRound}=await import('../server/model-stream.js');
   const abort=new AbortController();let cancelled=false;

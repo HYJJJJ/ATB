@@ -14,7 +14,7 @@ const files = new Map([
   ['/setup', ['setup.html', 'text/html; charset=utf-8']],
 ]);
 const emptyModules = { list: () => [], config: {}, asset() {}, async handle() { return false; } };
-export function createHandler({ secure, certDir, lanIp, httpsPort, httpPort, accountRoutes, platformRoutes, modules = emptyModules, tailscaleAddresses = [], publicOrigin = null, certRootName = 'FreeCamera Local Root' }) {
+export function createHandler({ secure, certDir, lanIp, httpsPort, httpPort, accountRoutes, platformRoutes, modules = emptyModules, tailscaleAddresses = [], publicOrigin = null, certRootName = 'FreeCamera Local Root', nativeAssistant }) {
   return async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
@@ -25,10 +25,34 @@ export function createHandler({ secure, certDir, lanIp, httpsPort, httpPort, acc
     let url;
     try { url = new URL(req.url, 'http://localhost'); } catch { respond(400, 'text/plain', 'Bad request'); return; }
     const pathname = url.pathname;
+    const binding=req.headers['x-atb-native-origin'];
+    if(binding!==undefined&&pathname.startsWith('/api/')){
+      // The shell supplies its cached runtime identity. The cookie on this same
+      // request must still belong to that runtime before any API can read/write.
+      const assistant=modules.modules?.find(item=>item.manifest.id==='assistant')?.instance;
+      let currentOrigin;
+      try{if(secure&&nativeAssistant?.enabled)currentOrigin=await assistant?.nativeFrameOrigin?.(req);}catch{}
+      if(typeof binding!=='string'||!currentOrigin||binding!==currentOrigin){
+        respond(401,'application/json; charset=utf-8',JSON.stringify({error:'助手会话已变化，请重新连接。'}));return;
+      }
+    }
+    const nativeShell=pathname==='/modules/assistant/native.html';
+    const embeddedDocument=url.searchParams.get('embed')==='dsh'&&(pathname==='/platform'||!nativeShell&&modules.asset(pathname)?.type.startsWith('text/html'));
+    if(secure&&nativeAssistant?.enabled&&(nativeShell||embeddedDocument)){
+      const assistant=modules.modules?.find(item=>item.manifest.id==='assistant')?.instance;
+      const origin=await assistant?.nativeFrameOrigin?.(req);
+      let nativeUrl;try{if(origin)nativeUrl=new URL(origin);}catch{}
+      if(nativeUrl?.origin===origin&&nativeUrl.protocol==='https:'&&nativeUrl.hostname==='127.0.0.1'){
+        // Admission is tied to the authenticated account's exact native runtime.
+        const framing=nativeShell?"frame-src "+origin+"; frame-ancestors 'none'":"frame-ancestors 'self' "+origin;
+        res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; media-src 'self' blob:; "+framing+"; base-uri 'none'; form-action 'self'");
+        if(nativeShell)res.setHeader('Permissions-Policy','camera=(self "'+origin+'"), microphone=(self "'+origin+'"), geolocation=()');
+      }
+    }
     let address = lanIp;
     try { const hostname = new URL(`http://${req.headers.host}`).hostname; if ([lanIp, ...tailscaleAddresses].includes(hostname)) address = hostname; } catch {}
     const base = publicOrigin || `https://${address}:${httpsPort}`;
-    const requestConfig = { ...modules.config, app: 'atb', version: '0.7.0', platformVersion: 2, modules: modules.list(), secure, base, lanIp, httpsPort, httpPort, ip: publicOrigin ? new URL(base).hostname : address, publicOrigin, certRootName, setupUrl: publicOrigin ? `${base}/setup` : `http://${address}:${httpPort}` };
+    const requestConfig = { ...modules.config, app: 'atb', version: '0.7.0', platformVersion: 2, modules: modules.list(), secure, base, lanIp, httpsPort, httpPort, ip: publicOrigin ? new URL(base).hostname : address, publicOrigin, certRootName, setupUrl: publicOrigin ? `${base}/setup` : `http://${address}:${httpPort}`,nativeAssistant:Boolean(nativeAssistant?.enabled) };
     if (requestConfig.cameraUrl) requestConfig.cameraUrl = `${base}/?mode=camera`;
     if (requestConfig.viewerUrl) requestConfig.viewerUrl = `${base}/?mode=viewer`;
     try {

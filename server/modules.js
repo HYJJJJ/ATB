@@ -13,6 +13,19 @@ async function localFile(directory, relative, publicOnly = false) {
 }
 export async function loadModules({ modulesDir, context }) {
   const modules = [], errors = [], assets = new Map();
+  let closed = false;
+  const moduleTools = async owner => {
+    const registries = closed ? [] : (await Promise.all(modules.map(item => item.instance.assistantTools?.(owner)))).filter(Boolean);
+    const routes = new Map();
+    for (const registry of registries) for (const definition of registry.definitions || []) {
+      if (routes.has(definition.name)) throw Error('模块助手工具名称冲突');
+      routes.set(definition.name, { definition, registry });
+    }
+    return { definitions: [...routes.values()].map(item => item.definition), async execute(call, options) {
+      if (closed || !routes.has(call.name)) return { ok: false, error: 'module-tool-unavailable' };
+      return routes.get(call.name).registry.execute(call, options);
+    } };
+  };
   let entries = [];
   try { entries = await readdir(modulesDir, { withFileTypes: true }); }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -33,7 +46,7 @@ export async function loadModules({ modulesDir, context }) {
       if (!pending.some(([url]) => url === manifest.entry)) throw Error('模块入口未公开');
       if (manifest.background && !pending.some(([url, asset]) => url === manifest.background && asset.type.startsWith('text/javascript'))) throw Error('模块后台入口未公开');
       const code = await import(pathToFileURL(await localFile(directory, manifest.server)).href);
-      instance = await code.default(context);
+      instance = await code.default({ ...context, moduleTools });
       if (!instance || typeof instance !== 'object') throw Error('模块初始化失败');
       const record = { manifest, instance, directory };
       modules.push(record);
@@ -44,8 +57,8 @@ export async function loadModules({ modulesDir, context }) {
       console.error(`ATB: 模块 ${entry.name} 未加载，请检查清单、依赖和服务配置。`);
     }
   }
-  let closed = false;
   const registry = {
+    tools: moduleTools,
     modules, errors,
     get config() { return Object.assign({}, ...modules.map(item => item.instance.config || {})); },
     list() { return modules.map(({ manifest }) => Object.fromEntries(['id', 'name', 'description', 'version', 'entry', ...(manifest.background ? ['background'] : [])].map(key => [key, manifest[key]]))); },

@@ -58,7 +58,10 @@ export function createConversationTools({ dataDir, feed, readBalance, getSetting
           data = { items: items.slice(0,12).map(item => pick(item, ['title', 'url', 'publishedAt', 'source'])), checkedAt: new Date(now()).toISOString(), source: '中国新闻网 RSS' };
           if (!data.items.length) return failure('no-news', '新闻源没有返回可核实的头条。');
         } else {
-          const value = await readBalance(getSettings()); guard();
+          const current = await getSettings(); guard();
+          const value = await readBalance(current); guard();
+          const latest = await getSettings(); guard();
+          if (current.baseUrl !== latest.baseUrl || current.apiKey !== latest.apiKey) return failure('configuration-changed', '查询期间切换了对话接口，请重新查询余额。');
           data = pick(value, ['kind', 'scope', 'checkedAt', 'unlimited', 'accountBalanceUnavailable', 'reason', 'available']);
           if (Array.isArray(value.amounts)) data.amounts = value.amounts.slice(0,10).map(item => pick(item, ['currency', 'amount']));
           if (value.kind === 'unavailable') return failure('balance-unavailable', '余额查询失败，不能推测余额。');

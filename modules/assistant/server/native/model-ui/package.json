@@ -1,0 +1,1 @@
+{"name":"@atb/dsh-model-ui","version":"0.8.0","private":true,"type":"module","main":"index.js","exports":{".":"./index.js","./client":"./client.js","./package.json":"./package.json"},"dsh":{"client":{"inject":["@deepseek-ai/dsh-client-ui-settings-models","@deepseek-ai/dsh-client-ui-renderer","@deepseek-ai/dsh-api-remotes"],"platform":"web"}}}

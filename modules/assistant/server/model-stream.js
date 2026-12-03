@@ -72,8 +72,9 @@ export async function readModelRound(response, protocol, { onDelta, signal, allo
     if (calls.length) {
       if (!allowTools) throw unsupported();
       validateCalls(calls);
-      if (content) modelAnswer(protocol === 'responses' ? { output_text: content } : { choices: [{ message: { content } }] }, protocol);
-      return { answer: '', calls, output: data.output || [], assistant: data.choices?.[0]?.message };
+      const answer = content ? modelAnswer(protocol === 'responses' ? { output_text: content } : { choices: [{ message: { content } }] }, protocol) : '';
+      if(answer)await onDelta?.(answer);
+      return { answer, calls, output: data.output || [], assistant: data.choices?.[0]?.message };
     }
     const compatible = compatibleRound(content, data.output, data.choices?.[0]?.message);
     if (compatible) return compatible;

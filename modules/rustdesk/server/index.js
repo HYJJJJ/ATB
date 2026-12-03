@@ -1,5 +1,9 @@
+import { createRequire } from 'node:module';
 import net from 'node:net';
+import { readFile } from 'node:fs/promises';
 import { sessionToken } from '../../../server/accounts.js';
+
+const clientRelease = createRequire(import.meta.url)('../desktop/client-release.cjs');
 
 function publicConfiguration(shared) {
   const server = shared?.get('server') || {};
@@ -16,7 +20,7 @@ function publicConfiguration(shared) {
     idPort, relayPort, natTestPort, clientNatTestPort: idPort > 1 ? idPort - 1 : null,
     natMappingCompatible: Boolean(idPort > 1 && natTestPort === idPort - 1),
     deployedVersion: typeof rustdesk.deployedVersion === 'string' && /^[a-zA-Z0-9.+_-]{1,40}$/.test(rustdesk.deployedVersion) ? rustdesk.deployedVersion : '',
-    clientDownloadUrl: 'https://github.com/rustdesk/rustdesk/releases/latest',
+    clientDownloadUrl: clientRelease.url, clientVersion: clientRelease.version,
     configurationMethod: 'manual',
     limitations: ['标准客户端 NAT 检测端口固定为 ID 服务端口减 1；非连续公网映射可能使 NAT 检测失败。', '两台设备均须在官方 RustDesk 客户端填写相同服务器和公钥。', '永久访问密码只在被控设备的官方客户端内设置。']
   };
@@ -69,6 +73,16 @@ export default async function createModule({ accounts, shared }) {
           await shared.update('server', previous => ({ ...previous, rustdesk: { ...previous?.rustdesk, idPort: input.idPort, relayPort: input.relayPort, natPort: input.natPort, publicKey: input.publicKey.trim() } }));
           cached = null; reply(200, publicConfiguration(shared));
         } catch (error) { reply(400, { error: error instanceof SyntaxError ? '配置 JSON 格式无效' : error.message }); }
+        return true;
+      }
+      const downloadName = pathname === '/api/rustdesk/performance-script' ? 'Optimize-Windows-Client.ps1'
+        : pathname === '/api/rustdesk/udp-profile' ? 'Enable-UDP-P2P.ps1' : null;
+      if (downloadName) {
+        try {
+          const script = await readFile(new URL(`../deploy/${downloadName}`, import.meta.url));
+          res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="${downloadName}"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+          res.end(req.method === 'HEAD' ? undefined : script);
+        } catch { reply(503, { error: '配置脚本暂不可用' }); }
         return true;
       }
       if (!['/api/rustdesk/config', '/api/rustdesk/export', '/api/rustdesk/status'].includes(pathname)) { reply(404, { error: '接口不存在' }); return true; }

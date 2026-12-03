@@ -10,7 +10,7 @@ import { decodeTtsFrame } from '../server/volcengine-protocol.js';
 import { createVolcengineSpeech } from '../public/volcengine-speech.js';
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-const packet = Buffer.alloc(65536, 17), packetCount = 24;
+const packet = Buffer.alloc(65536, 17), packetCount = 140;
 function frame(event, payload = {}, session = '') {
   const audio = event === 352, data = audio ? payload : Buffer.from(JSON.stringify(payload));
   const id = Buffer.from([50, 52].includes(event) ? 'connection' : session);

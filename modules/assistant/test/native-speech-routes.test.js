@@ -1,0 +1,35 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import {mkdtemp,rm,mkdir,writeFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {createAssistantRoutes} from '../server/assistant-routes.js';
+
+test('account speech routes reach official DSH service without sending conversation messages',{timeout:60000},async t=>{
+ const directory=await mkdtemp(path.join(tmpdir(),'atb-native-speech-http-'));let authorized=true,secondAuthorized=false;
+ const profile=path.join(directory,'assistant','native',createHash('sha256').update('alice').digest('hex'),'profiles','atb-native');await mkdir(profile,{recursive:true});await writeFile(path.join(profile,'cordis.patch.yml'),'- id: speech-to-text\n  config:\n    defaultProvider: fixture-speech\n    language: zh\n');
+ const routes=await createAssistantRoutes({dataDir:directory,native:{enabled:true,extra:[{id:'fixture-speech-provider',name:fileURLToPath(new URL('./fixtures/native-speech-provider.js',import.meta.url))}]},accounts:{session:token=>(authorized&&token==='alice'||secondAuthorized&&token==='alice-second')?{user:{username:'alice',role:'admin'}}:null}});
+ const server=http.createServer((req,res)=>void routes(req,res,new URL(req.url,'http://local').pathname));await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const base='http://127.0.0.1:'+server.address().port;
+ t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await routes.close();await rm(directory,{recursive:true,force:true,maxRetries:8,retryDelay:100});});
+ const api=(endpoint,body,origin=base.replace('http:','https:'),token='alice')=>fetch(base+'/api/assistant/native/'+endpoint,{headers:{cookie:'__Host-freecamera='+token,...(body?{origin,'Content-Type':'application/json'}:{})},...(body?{method:'POST',body:JSON.stringify(body)}:{})});
+ const initial=await api('speech/status');assert.equal(initial.status,200,await initial.clone().text());assert.equal((await initial.json()).selection.providerId,'fixture-speech');
+ assert.equal((await api('speech/prepare',{})).status,200);
+ const pcm=Buffer.alloc(960000).toString('base64');
+ const result=await api('speech/transcribe',{pcm});assert.equal(result.status,200,await result.clone().text());assert.equal((await result.json()).text,'小金鱼，今天24度吗？');
+ assert.equal((await api('speech/transcribe',{pcm},'https://evil.invalid')).status,403);
+ assert.equal((await api('speech/transcribe',{pcm:'!!!'})).status,400);
+ assert.equal((await api('speech/transcribe',{pcm:'A'.repeat(1300100)})).status,413);
+ const messages=await (await api('conversation')).json();assert.ok(!JSON.stringify(messages).includes('今天24度'));
+ secondAuthorized=true;assert.equal((await api('speech/status',undefined,undefined,'alice-second')).status,200);
+ const delayed=Buffer.alloc(32000);delayed[0]=1;
+ const started=Date.now(),inference=api('speech/transcribe',{pcm:delayed.toString('base64')});
+ await new Promise(resolve=>setTimeout(resolve,250));authorized=false;
+ assert.equal((await inference).status,401,'revoking this token must cancel inference even when another login of the same owner survives');
+ assert.ok(Date.now()-started<3000,'revocation stops pending inference before provider finishes');
+ assert.equal((await api('speech/transcribe',{pcm},undefined,'alice-second')).status,200,'another login can transcribe after cancellation');
+ assert.equal((await api('speech/status')).status,401);
+});

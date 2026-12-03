@@ -57,7 +57,7 @@ test('the local pronunciation dictionary and redistributed license match pinned 
   assert.equal(provenance.license, 'MIT'); assert.equal(provenance.version, '3.28.1');
 });
 
-async function harness(t, { pendingMic = false } = {}) {
+async function harness(t, { pendingMic = false,nativeRecognition=false } = {}) {
   assert.equal(typeof wake.createWakeListener, 'function', 'standby listener is available');
   const descriptors = Object.fromEntries(['navigator', 'AudioContext', 'AudioWorkletNode'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   let capture, stopped = 0, micCalls = 0, resolveMic, nextText = '', phrase = '小鲸鱼';
@@ -66,6 +66,7 @@ async function harness(t, { pendingMic = false } = {}) {
   globalThis.AudioContext = class { sampleRate = 16000; destination = {}; audioWorklet = { async addModule() {} }; async resume() {} async close() {} createMediaStreamSource() { return { connect() {}, disconnect() {} }; } };
   globalThis.AudioWorkletNode = class { constructor() { capture = this; this.port = { close() {} }; } connect() {} disconnect() {} };
   const listener = wake.createWakeListener({
+    speechInput:nativeRecognition?{enabled:true,async prepare(){calls.push({action:'dshPrepare'});},async transcribe(pcm,signal){calls.push({action:'dshTranscribe',options:{pcm}});assert.equal(signal.aborted,false);return {text:nextText};}}:undefined,
     call: async (action, options) => { calls.push({ action, options }); if (action === 'wakeOpen') return { leaseId: options.leaseId }; if (action === 'transcribe') return { text: nextText }; return {}; },
     getPhrases: () => ({ name: phrase }), onWake: value => { assert.equal(stopped, 1, 'standby capture is released before conversation starts'); wakes.push(value); }, onError: error => errors.push(error),
   });
@@ -73,6 +74,14 @@ async function harness(t, { pendingMic = false } = {}) {
   const emit = text => { nextText = text; for (let i = 0; i < 4; i++) capture.port.onmessage({ data: new Float32Array(1600).fill(.1).buffer }); for (let i = 0; i < 7; i++) capture.port.onmessage({ data: new Float32Array(1600).buffer }); };
   return { listener, calls, wakes, errors, emit, rename: name => { phrase = name; }, releaseMic: () => resolveMic(stream), get stopped() { return stopped; }, get micCalls() { return micCalls; } };
 }
+
+test('DSH wake uses recognition-only lease and keeps phonetic wake matching and arbitration',async t=>{
+ const h=await harness(t,{nativeRecognition:true});await h.listener.start();
+ assert.equal(h.calls.find(row=>row.action==='wakeOpen').options.recognition,'dsh');
+ h.emit('金鱼，现在几点');await flush();
+ assert.deepEqual(h.wakes,[{phrase:'小鲸鱼',remainder:'现在几点'}]);assert.ok(h.calls.some(row=>row.action==='dshPrepare'));
+ assert.ok(h.calls.some(row=>row.action==='dshTranscribe'));assert.ok(!h.calls.some(row=>row.action==='transcribe'));
+});
 
 test('standby discards unrelated speech locally, updates its name live and promotes only once', async t => {
   const h = await harness(t); await Promise.all([h.listener.start(), h.listener.start()]);

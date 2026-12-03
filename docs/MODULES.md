@@ -34,6 +34,8 @@ Context：
 
 返回 `{handle?,attach?,close?,config?,transformAsset?}`。`handle(req,res,pathname,requestConfig)` 返回 true 表示已处理。`attach(secureServer)` 在主 HTTP 监听前调用，可创建 WS/额外监听；失败时必须自行回收部分资源，平台继续回收已创建实例。`close()` 幂等回收自身全部运行时资源。
 
+可选助手工具契约：模块实例可实现 `assistantTools(owner)`，返回 `{definitions,execute(call,{signal,check})}`。核心通过注入的 `context.moduleTools(owner)` 动态汇集已加载模块工具；助手统一应用能力开关、账户检查及语音行动播放门闩。模块必须校验参数和自身可用状态、遵循取消；移出模块并重启后不再提供工具。工具名须跨模块唯一。原生工作区内置页面以外的已安装模块，可按 manifest.entry 嵌入其白名单HTML页面；页面应绑定URL中的 nativeOrigin 并在 API 请求传 X-ATB-Native-Origin，避免账户/运行时轮换后使用旧页面。硬件模块为参考实现。
+
 `config` 为公开 `/api/config` 的兼容附加字段，不得含秘密。`transformAsset(filename,content,requestConfig)` 可替换模块 HTML 模板，文件名为 manifest 中的模块相对路径，字符串输入和返回；只有文本资源执行。旧摄像头 `/?mode=camera|viewer` 的 `/` alias 由 camera 模块 handle 按 requestConfig 服务；平台 `/` 默认重定向 `/platform`。核心公共页面只包含平台代码。
 
 共享配置 `data/platform/settings.json` 由核心维护。`server` 分组存 publicHost 和 `rustdesk: {idPort,relayPort,natPort,publicKey,deployedVersion}`；`ai` 分组存提供者连接配置（provider/baseUrl/protocol/model/selectedModels/apiKey）；助手 persona/memory 保留其平台业务数据。旧 API 配置在共享 ai 不存在时才导入，原子提交后不再回读旧密钥；保留旧文件用于回滚。普通平台接口只返回公开 server 设置与 hasApiKey，不回显任何密钥。模块不得把 SSH root 凭据作为平台通用配置。

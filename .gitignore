@@ -46,3 +46,7 @@ CONTEXT.md
 scripts/export-macbook-handoff.py
 # Implementation history stays local; public usage and license documents are retained.
 modules/*/docs/20??-??-??-*.md
+
+# Native assistant generated installations and isolated profiles.
+/native-packages/
+/native-preview/

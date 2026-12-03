@@ -34,7 +34,12 @@ export async function startServers(options = {}) {
     relayPort: options.relayPort ?? (process.env.TURN_PORT === '0' ? 0 : process.env.TURN_PORT ?? (httpsPort === 65535 ? 65534 : httpsPort + 1)),
     relayPublicPort: options.relayPublicPort ?? process.env.TURN_PUBLIC_PORT,
     ...(Object.hasOwn(options, 'detector') ? { detector: options.detector } : {}) };
-  const modules = await loadModules({ modulesDir, context: { accounts, dataDir, shared, config, platform } });
+  if(options.nativeAssistant?.enabled||process.env.ATB_NATIVE_ASSISTANT==='1')config.nativeAssistant={enabled:true,modelSource:'dsh',
+    tls:{certFile:path.join(certDir,'server.crt'),keyFile:path.join(certDir,'server-key.pem')},ca:certs.ca||await (await import('node:fs/promises')).readFile(path.join(certDir,'ca.crt'),'utf8'),
+    surfaceOrigin:()=>`https://127.0.0.1:${secure.address().port}`,
+    marketPath:path.join(path.dirname(dataDir),'native-packages','node_modules','dshmarket'),
+    ...(process.versions.electron?{petPath:path.join(path.dirname(dataDir),'native-packages','node_modules','dsh-pet'),petElectronPath:process.execPath}:{}),...options.nativeAssistant};
+  const modules = await loadModules({ modulesDir, context: { accounts, dataDir, shared, config, platform, assistantRequest:options.assistantRequest } });
   const accountRoutes = createAccountRoutes({ accounts, lanIp }), platformRoutes = createPlatformRoutes({ accounts, shared, modules, platform });
   const secure = https.createServer({ key: certs.key, cert: certs.cert, minVersion: 'TLSv1.2' }, createHandler({ ...config, secure: true, accountRoutes, platformRoutes, modules }));
   const plain = publicOrigin ? null : http.createServer(createHandler({ ...config, secure: false, modules }));

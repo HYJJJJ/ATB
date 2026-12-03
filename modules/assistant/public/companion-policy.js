@@ -42,11 +42,29 @@ export function randomBubblePosition(options) {
   const choices=pool.filter(p=>!previous||Math.hypot(p.x-previous.x,p.y-previous.y)>26);
   return choices[Math.min(choices.length-1,Math.floor(random()*choices.length))]||pool[0]||null;
 }
-export function replyMedia(text) {
+export function replyMedia(text, {localImages = false} = {}) {
   const images = [];
-  const plain = String(text || '').replace(/!\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)/g, (_match, alt, url) => {
-    try { const parsed = new URL(url); if (parsed.protocol === 'https:' && !parsed.username && !parsed.password && url.length < 2048) images.push({ url: parsed.href, alt: alt.slice(0, 100) || '图片' }); } catch {}
-    return '';
+  const raster = /\.(?:png|jpe?g|webp|gif)$/i;
+  const add = (url, alt) => {
+    if (url.length >= 2048) return false;
+    let source;
+    try { const parsed = new URL(url); if (parsed.protocol === 'https:' && !parsed.username && !parsed.password) source = parsed.href; } catch {}
+    if (!source && localImages && raster.test(url) && !/^(?:[a-z][\w+.-]*:|[\\/]{2})/i.test(url.replace(/^[a-z]:[\\/]/i, '')) && !/[\x00-\x1f]/.test(url)) source = url;
+    if (!source) return false;
+    if (!images.some(image => image.url === source)) images.push({url: source, alt: alt.slice(0, 100) || '照片'});
+    return true;
+  };
+  let plain = String(text || '').replace(/(!?)\[([^\]\n]*)\]\(\s*(?:<([^>\n]+)>|([^\s)]+))\s*\)/g, (match, image, alt, wrapped, bare) => {
+    const url = wrapped || bare;
+    if (!image && (!localImages || !raster.test(url.split(/[?#]/)[0]))) return match;
+    return add(url, alt || '图片') ? '' : match;
+  });
+  if (localImages) plain = plain.replace(/https:\/\/[^\s<>"`）]+/gi, match => {
+    const url = match.replace(/[.,，。!?！？;；)\]]+$/, '');
+    return raster.test(url.split(/[?#]/)[0]) && add(url, '照片') ? match.slice(url.length) : match;
+  }).replace(/(?:[a-z]:[\\/]|\/(?!\/))[^\r\n<>"`]*?\.(?:png|jpe?g|webp|gif)\b(?![\\/\w.])/gi, (match, offset, text) => {
+    if (offset && /[\w:/\\]/.test(text[offset - 1])) return match;
+    return add(match, '照片') ? '' : match;
   });
   const mood = /😄|😊|🥰|❤|开心|高兴/u.test(plain) ? 'happy' : /😢|😭|难过|伤心/u.test(plain) ? 'sad' : 'neutral';
   return { text: plain.trim(), images: images.slice(0, 3), mood };

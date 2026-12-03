@@ -6,25 +6,25 @@ import { spawnSync } from 'node:child_process';
 import { isDeepStrictEqual } from 'node:util';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { root, releaseDirectory, runtimePackage, sha256, fileList, assertRuntimePath, sourceMetadata } from './package-atb.js';
+import { root, releaseDirectory, runtimePackage, sha256, fileList, assertRuntimePath, sourceMetadata, fullModuleIds } from './package-atb.js';
 
 const require = createRequire(import.meta.url);
 const privatePath = /(?:^|\/)(?:data|certs|private|desktop-profile|voice-runtime|tts-runtime|qwen-tts-runtime|\.venv|venv|test-results|node_modules|exports|\.git)(?:\/|$)|(?:^|\/)release[^/]*\/|(?:^|\/)\.env(?:\.|$)|\.(?:log|pem|key|crt|cer|pfx|p12|dpapi|sqlite|db|onnx|exe|zip)$/i;
 export function assertPublicSourcePath(filename) {
   if (filename.includes('\\') || filename.startsWith('/') || filename.split('/').some(part => part === '..') || privatePath.test(filename)) throw Error(`Private or unsafe source path rejected: ${filename}`);
-  const allowed = /^(?:package(?:-lock)?\.json|README\.md|LICENSE|\.gitignore|\.gitattributes|Start-ATB(?:-Desktop)?\.cmd)$/i.test(filename)
+  const allowed = /^(?:package(?:-lock)?\.json|README\.md|LICENSE|\.gitignore|\.gitattributes|Start-ATB(?:-Desktop|-Native)?\.cmd)$/i.test(filename)
     || /^\.github\/workflows\/release\.yml$/.test(filename)
     || /^docs\/(?:MODULES|RELEASING|RELEASE|DEPLOYMENT|SECURITY|THIRD-PARTY)\.md$/.test(filename)
     || /^deploy\/[a-zA-Z0-9_.\/-]+$/.test(filename)
-    || /^desktop\/(?:main|preload|module-host|service|trust|ui-source|tray|electron-builder)\.cjs$|^desktop\/connect\.(?:js|css|html)$|^desktop\/tray\.png$/.test(filename)
+    || /^desktop\/(?:main|preload|module-host|service|trust|ui-source|tray|music|electron-builder|native-launch|native-permissions)\.cjs$|^desktop\/connect\.(?:js|css|html)$|^desktop\/(?:tray|media-(?:previous|next|pause|play))\.png$/.test(filename)
     || /^(?:server\/[^/]+\.js|public\/[^/]+\.(?:js|css|html|svg)|test\/[^/]+\.test\.js)$/.test(filename)
     || /^scripts\/(?:package-atb|release-atb|check|test-all|test-packaged-atb|test-local-desktop-ui|network|setup-cert)\.js$/.test(filename)
-    || /^modules\/(?:assistant|freecamera|rustdesk)\/(?:module\.json|package(?:-lock)?\.json|README\.md)$/.test(filename)
+    || /^modules\/(?:assistant|freecamera|hardware|rustdesk)\/(?:module\.json|package(?:-lock)?\.json|README\.md)$/.test(filename)
     || /^modules\/freecamera\/(?:RECORDING-ARCHIVE\.md|archive\/(?:baidu|receiver|store|verify|worker)\.js|archive\/package\.json)$/.test(filename)
-    || /^modules\/assistant\/docs\/licenses\/(?:node|pinyin-pro)\/(?:LICENSE(?:\.txt)?|provenance\.json)$/.test(filename)
+    || /^modules\/assistant\/docs\/licenses\/(?:node|pinyin-pro|dsh-pet|dsh-music-panel)\/(?:LICENSE(?:\.txt)?|provenance\.json)$/.test(filename)
     || /^modules\/assistant\/public\/vision\/(?:LICENSE|(?:tiny_face_detector_model|face_landmark_68_model)-shard1|face_recognition_model-shard[12])$/.test(filename)
-    || /^modules\/(?:assistant|freecamera|rustdesk)\/(?:server|desktop|public|test|scripts|assistant|deploy)\/[a-zA-Z0-9_.\/-]+\.(?:[cm]?js|html|css|svg|py|sh|service|timer|json|md|txt|ps1)$/.test(filename)
-    || /^modules\/(?:assistant|freecamera|rustdesk)\/docs\/(?:[a-zA-Z0-9_.-]+\.md|licenses\/[a-zA-Z0-9_.-]+\.txt)$/.test(filename)
+    || /^modules\/(?:assistant|freecamera|hardware|rustdesk)\/(?:server|desktop|public|test|scripts|assistant|deploy|tools)\/[a-zA-Z0-9_.\/-]+\.(?:[cm]?js|html|css|svg|py|sh|service|timer|json|md|txt|ps1|rs)$/.test(filename)
+    || /^modules\/(?:assistant|freecamera|hardware|rustdesk)\/docs\/(?:[a-zA-Z0-9_.-]+\.md|licenses\/[a-zA-Z0-9_.-]+\.txt)$/.test(filename)
     || /^modules\/freecamera\/models\/(?:metadata\.json|README\.md|LICENSE(?:\.txt)?)$/.test(filename);
   if (!allowed && filename !== 'modules/assistant/assistant/chattts-speakers.f32') throw Error(`Source file is not explicitly public: ${filename}`);
 }
@@ -61,23 +61,24 @@ function gitBlob(sourceCommit, filename) {
 function packagedSource(filename, variant) {
   if (/^(?:LICENSE|docs\/THIRD-PARTY\.md)$/.test(filename)
     || /^(?:server\/[^/]+\.js|public\/[^/]+\.(?:js|css|html|svg|png|jpg))$/.test(filename)
-    || /^desktop\/(?:(?:main|preload|module-host|service|trust|ui-source|tray)\.cjs|connect\.(?:js|css|html)|tray\.png)$/.test(filename)
+    || /^desktop\/(?:(?:main|preload|module-host|service|trust|ui-source|tray|music|native-permissions)\.cjs|connect\.(?:js|css|html)|(?:tray|media-(?:previous|next|pause|play))\.png)$/.test(filename)
     || /^scripts\/(?:network|setup-cert)\.js$/.test(filename)) return true;
   if (variant !== 'full') return false;
   if(filename==='modules/assistant/desktop/windows-automation.ps1')return true;
+  if(/^modules\/assistant\/server\/native\/(?:ui|settings-ui|camera-ui|assistant-ui|model-ui|music-ui|session-ui)\/package\.json$/.test(filename))return true;
   if (/^modules\/assistant\/public\/vision\//.test(filename)
-    || /^modules\/assistant\/docs\/licenses\/(?:node|pinyin-pro)\/(?:LICENSE(?:\.txt)?|provenance\.json)$/.test(filename)) return true;
-  return /^modules\/(?:assistant|freecamera|rustdesk)\/(?:module\.json|package\.json|README\.md)$/.test(filename)
-    || /^modules\/(?:assistant|freecamera|rustdesk)\/(?:server|desktop|public|assistant)\/[^\s]+\.(?:[cm]?js|html|css|svg|png|jpg|py)$/.test(filename)
-    || /^modules\/(?:assistant|freecamera|rustdesk)\/deploy\//.test(filename)
-    || /^modules\/assistant\/(?:scripts\/(?:setup-(?:assistant-voice|local-tts)\.py|import-chattts-speakers\.py|download-local-tts\.js)|assistant\/(?:(?:local-tts-manifest|qwen-tts-capabilities)\.json|chattts-speakers\.(?:json|f32))|server\/volcengine-voices\.json|docs\/(?:THIRD-PARTY-VOICE|LOCAL-TTS-LICENSES)\.md|docs\/licenses\/[^/]+\.txt)$/.test(filename)
+    || /^modules\/assistant\/docs\/licenses\/(?:node|pinyin-pro|dsh-pet|dsh-music-panel)\/(?:LICENSE(?:\.txt)?|provenance\.json)$/.test(filename)) return true;
+  return /^modules\/(?:assistant|freecamera|hardware|rustdesk)\/(?:module\.json|package\.json|README\.md)$/.test(filename)
+    || /^modules\/(?:assistant|freecamera|hardware|rustdesk)\/(?:server|desktop|public|assistant)\/[^\s]+\.(?:[cm]?js|html|css|svg|png|jpg|py)$/.test(filename)
+    || /^modules\/(?:assistant|freecamera|hardware|rustdesk)\/deploy\//.test(filename)
+    || /^modules\/assistant\/(?:scripts\/(?:setup-(?:assistant-voice|local-tts)\.py|import-chattts-speakers\.py|download-local-tts\.js|setup-native-market\.js|build-native-pet\.js)|assistant\/(?:(?:local-tts-manifest|qwen-tts-capabilities)\.json|chattts-speakers\.(?:json|f32))|server\/volcengine-voices\.json|docs\/(?:THIRD-PARTY-VOICE|LOCAL-TTS-LICENSES)\.md|docs\/licenses\/[^/]+\.txt)$/.test(filename)
     || /^modules\/freecamera\/models\/(?:metadata\.json|README\.md|LICENSE(?:\.txt)?)$/.test(filename);
 }
 export async function verifyFirstPartyRuntime(appDir, { sourceCommit, variant, sourceFiles, readSource } = {}) {
   sourceFiles ||= git(['ls-tree', '-r', '--name-only', sourceCommit]).split('\n').filter(Boolean);
   readSource ||= filename => gitBlob(sourceCommit, filename);
   const expected = sourceFiles.filter(filename => packagedSource(filename, variant)).sort();
-  const actual = (await fileList(appDir)).filter(filename => !filename.split('/').includes('node_modules') && !['package.json', 'build-info.json', 'modules/freecamera/models/yolox_tiny.onnx'].includes(filename));
+  const actual = (await fileList(appDir)).filter(filename => !filename.split('/').includes('node_modules') && !['package.json', 'build-info.json', 'modules/freecamera/models/yolox_tiny.onnx', 'modules/rustdesk/runtime/ATB-RustDesk.exe'].includes(filename));
   if (JSON.stringify(actual) !== JSON.stringify(expected)) throw Error(`Packaged first-party file set differs from source commit: ${variant}`);
   for (const filename of actual) {
     const committed = await readSource(filename), packed = await readFile(path.join(appDir, filename));
@@ -182,13 +183,15 @@ export async function checkRelease(output) {
     if (packed.development !== false || packed.sourceCommit !== manifest.sourceCommit || packed.version !== manifest.version || packed.variant !== variant) throw Error(`Packaged provenance mismatch: ${variant}`);
     for (const filename of await fileList(appDir)) assertRuntimePath(filename, variant);
     await verifyFirstPartyRuntime(appDir, { sourceCommit: manifest.sourceCommit, variant });
-    const expected = variant === 'full' ? ['assistant', 'freecamera', 'rustdesk'] : [];
+    const expected = variant === 'full' ? fullModuleIds : [];
     if (JSON.stringify(packed.modules) !== JSON.stringify(expected) || JSON.stringify(Object.keys(packed.dependencies.platform)) !== JSON.stringify(['node-forge'])) throw Error(`Packaged module/dependency metadata mismatch: ${variant}`);
     if (variant === 'full') {
       for (const id of expected) {
         const module = JSON.parse(await readFile(path.join(appDir, 'modules', id, 'module.json'), 'utf8'));
         if (module.id !== id || module.version !== manifest.version) throw Error(`Packaged module version mismatch: ${id}`);
       }
+      const client = require('../modules/rustdesk/desktop/client-release.cjs');
+      if (await sha256(path.join(appDir, 'modules/rustdesk/runtime', client.file)) !== client.sha256) throw Error('Packaged RustDesk client checksum mismatch');
       const model = path.join(appDir, 'modules/freecamera/models');
       const metadata = JSON.parse(await readFile(path.join(model, 'metadata.json'), 'utf8'));
       if (await sha256(path.join(model, 'yolox_tiny.onnx')) !== metadata.sha256) throw Error('Packaged camera model checksum mismatch');

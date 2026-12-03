@@ -47,8 +47,8 @@ $('settings-form').addEventListener('submit', async event => {
 async function launch(action, options, button) {
   button.disabled = true;
   const label = button.textContent; button.textContent = '正在启动…';
-  notice('正在准备 RustDesk 本机服务…');
-  try { const result = await invokeRustDesk(action, options); if (!result?.launched) throw Error(result?.error || '无法启动 RustDesk'); notice('已启动 RustDesk；请在官方客户端中继续操作'); }
+  notice('正在准备 RustDesk 客户端…');
+  try { const result = await invokeRustDesk(action, options); if (!result?.launched) throw Error(result?.error || '无法启动 RustDesk'); notice('已启动 RustDesk；请在客户端中继续操作'); }
   catch (error) { notice(error.message, true); }
   finally { button.disabled = false; button.textContent = label; }
 }
@@ -57,7 +57,7 @@ $('connect-form').addEventListener('submit', event => { event.preventDefault(); 
 async function initDesktop() {
   if (!desktopAvailable()) { $('native-state').textContent = '浏览器模式 · 下载并手动打开官方 RustDesk 客户端'; return; }
   document.documentElement.classList.add('desktop');
-  try { const result = await invokeRustDesk('status'); $('native-state').textContent = result.installed ? '已找到 Windows RustDesk 客户端 · 打开时自动启动本机服务' : '尚未找到已安装客户端 · 请先从官方页面安装'; $('open-client').disabled = !result.installed; $('connect-client').disabled = !result.installed; }
+  try { const result = await invokeRustDesk('status'); $('native-state').textContent = result.installed ? (result.portable ? `ATB RustDesk ${result.version} · 便携客户端` : '已找到 Windows RustDesk 客户端 · 打开时自动启动本机服务') : '尚未找到已安装客户端 · 请先从官方页面安装'; $('open-client').disabled = !result.installed; $('connect-client').disabled = !result.installed; }
   catch (error) { $('native-state').textContent = error.message; }
 }
 void initDesktop();

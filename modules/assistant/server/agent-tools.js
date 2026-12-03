@@ -25,13 +25,14 @@ async function responseText(response){
   let decoder;try{decoder=new TextDecoder(encoding);}catch{decoder=new TextDecoder('utf-8');}
   return decoder.decode(data);
 }
-export function createAgentTools({readOnly,dataDir,settings,request=publicInformationRequest,mcp={definitions:[],execute:async()=>fail('unsupported-tool')}}){
+export function createAgentTools({readOnly,dataDir,settings,request=publicInformationRequest,mcp={definitions:[],execute:async()=>fail('unsupported-tool')},extensions={definitions:[]}}){
   const scope=randomUUID();
-  return {definitions:[...readOnly.definitions,...AGENT_TOOLS,...mcp.definitions].filter(tool=>toolEnabled(settings,tool.name)),async execute(call,context={}){
+  return {definitions:[...readOnly.definitions,...AGENT_TOOLS,...mcp.definitions,...extensions.definitions].filter(tool=>toolEnabled(settings,tool.name)),async execute(call,context={}){
     const {signal,check=()=>{}}=context,guard=()=>{signal?.throwIfAborted();check();};guard();
     if(!toolEnabled(settings,call.name))return fail('capability-disabled','此能力已停用，未执行。');
     if(readOnly.definitions.some(tool=>tool.name===call.name))return readOnly.execute(call,context);
     if(mcp.definitions.some(tool=>tool.name===call.name))return mcp.execute(call,context);
+    if(extensions.definitions.some(tool=>tool.name===call.name))return extensions.execute(call,context);
     const definition=AGENT_TOOLS.find(tool=>tool.name===call.name);if(!definition)return fail('unsupported-tool');
     let args;try{args=JSON.parse(call.arguments);if(!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).some(key=>!definition.parameters.properties[key])||definition.parameters.required?.some(key=>!args[key]))throw Error();for(const [key,value]of Object.entries(args)){const schema=definition.parameters.properties[key];if(typeof value!=='string'||!value.trim()||value.length>(schema.maxLength||100)||schema.enum&&!schema.enum.includes(value)||/[\u0000-\u001f]/.test(value))throw Error();}}catch{return fail('invalid-arguments');}
     if(['open_atb','list_applications','open_application','desktop_windows','desktop_snapshot','desktop_interact'].includes(call.name))return executeDesktopAction(dataDir,call.name,args,{...context,scope});

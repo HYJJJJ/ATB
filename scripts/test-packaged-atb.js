@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { mkdir, mkdtemp, readFile, rm, writeFile, access } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { _electron as electron } from 'playwright';
-import { root, releaseDirectory, fileList, assertRuntimePath } from './package-atb.js';
+import { root, releaseDirectory, fileList, assertRuntimePath, fullModuleIds } from './package-atb.js';
 
 async function freePort() {
   const server = net.createServer(); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -26,7 +26,7 @@ for (const variant of ['full', 'core']) {
   if (variant === 'core') assert.equal(files.some(filename => filename.startsWith('modules/')), false);
   const pkg = JSON.parse(await readFile(path.join(appDir, 'package.json'), 'utf8'));
   assert.deepEqual(Object.keys(pkg.dependencies), ['node-forge']);
-  const expected = variant === 'full' ? ['assistant', 'freecamera', 'rustdesk'] : [];
+  const expected = variant === 'full' ? fullModuleIds : [];
   if (variant === 'full') {
     for (const id of expected) await access(path.join(appDir, 'modules', id, 'module.json'));
     await access(path.join(appDir, 'modules/freecamera/models/yolox_tiny.onnx'));
@@ -54,7 +54,7 @@ for (const variant of ['full', 'core']) {
     assert.equal(files.some(filename => /(?:voice-runtime\/|\.venv\/|\.pem$|\.key$|\.crt$)/.test(filename)), false);
   }
   const directory = await mkdtemp(path.join(tmpdir(), `atb-packaged-${variant}-`));
-  const environment = { ...process.env, ATB_DATA_DIR: directory, LAN_IP: '127.0.0.1', HTTPS_PORT: String(await freePort()), HTTP_PORT: String(await freePort()), TURN_PORT: '0' };
+  const environment = { ...process.env, ATB_DATA_DIR: directory, LAN_IP: '127.0.0.1', HTTPS_PORT: String(await freePort()), HTTP_PORT: String(await freePort()), TURN_PORT: '0', ATB_NATIVE_ASSISTANT:'0' };
   for (const key of ['ELECTRON_RUN_AS_NODE', 'FREECAMERA_DATA_DIR', 'ATB_MODULES_DIR', 'PUBLIC_ORIGIN', 'CERT_DIR', 'DATA_DIR']) delete environment[key];
   let app;
   const checks = [];
@@ -83,7 +83,7 @@ for (const variant of ['full', 'core']) {
     assert.deepEqual(discovered.errors, []);
     assert.equal(await page.locator('#module-count').textContent(), String(expected.length));
     assert.equal(await page.locator('#empty-modules').isVisible(), variant === 'core');
-    assert.deepEqual(await page.evaluate(() => ['assistant', 'freecamera', 'rustdesk'].filter(id => window.atbDesktop.hasModule(id))), expected);
+    assert.deepEqual(await page.evaluate(() => ['assistant', 'freecamera', 'rustdesk'].filter(id => window.atbDesktop.hasModule(id))), variant === 'full' ? ['assistant','freecamera','rustdesk'] : []);
     checks.push(`packaged discovery: ${expected.join(', ') || 'empty core'}`);
     const origin = new URL(page.url()).origin;
     await page.locator('[data-page=settings]').click();
@@ -107,11 +107,12 @@ for (const variant of ['full', 'core']) {
         await page.goto(origin + module.entry);
         if (module.id === 'assistant') await page.locator('#workspace').waitFor({ state: 'visible' });
         else if (module.id === 'rustdesk') await page.waitForFunction(() => document.querySelector('#config-badge')?.textContent !== '读取中');
+        else if(module.id==='hardware') await page.locator('#refresh').waitFor({state:'visible'});
         else await page.locator('#module-settings').waitFor({ state: 'visible' });
       }
       const voice = await page.evaluate(() => window.atbDesktop.invokeModule('assistant', 'voice', { action: 'status' }));
       assert.equal(voice.available, false); assert.equal(voice.status, 'off');
-      checks.push('all three packaged module pages load', 'optional speech reports uninstalled and stays off');
+      checks.push('all four packaged module pages load', 'optional speech reports uninstalled and stays off');
       const model = await page.evaluate(async () => {
         const api = window.atbDesktop, opened = await api.invokeModule('freecamera', 'compute-open');
         if (!opened.available) throw Error(opened.error || 'Model unavailable');
@@ -147,6 +148,36 @@ for (const variant of ['full', 'core']) {
     await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     await writeFile(path.join(results, 'report.json'), JSON.stringify(report, null, 2) + '\n');
   }
+}
+// Exercise the real full-build default, separately from compatibility pages.
+{
+  const directory=await mkdtemp(path.join(tmpdir(),'atb-packaged-native-'));
+  const executablePath=path.join(output,'full/win-unpacked/ATB.exe');
+  const environment={...process.env,ATB_DATA_DIR:directory,LAN_IP:'127.0.0.1',HTTPS_PORT:String(await freePort()),HTTP_PORT:String(await freePort()),TURN_PORT:'0'};
+  for(const key of ['ELECTRON_RUN_AS_NODE','ATB_NATIVE_ASSISTANT','FREECAMERA_DATA_DIR','ATB_MODULES_DIR','PUBLIC_ORIGIN','CERT_DIR','DATA_DIR'])delete environment[key];
+  let app;
+  try{
+    app=await electron.launch({executablePath,env:environment,timeout:30000});
+    const log=[];app.process().stdout?.on('data',data=>log.push(String(data)));app.process().stderr?.on('data',data=>log.push(String(data)));
+    const page=await app.firstWindow();page.setDefaultTimeout(60000);
+    try{
+      await page.waitForURL('**/modules/assistant/native.html',{timeout:240000});
+      await page.locator('#native-auth:not([hidden])').waitFor();
+      await page.locator('[name=username]').fill('native-packaged-admin');await page.locator('[name=password]').fill('isolated-native-validation');
+      await page.locator('#native-submit').click();
+      await page.locator('#native-frame:not([hidden])').waitFor({timeout:90000});
+      const frame=page.frameLocator('#native-frame');
+      await frame.locator('.planet-surface').waitFor({timeout:90000});
+      const modules=await page.evaluate(()=>fetch('/api/platform/modules').then(r=>r.json()));
+      assert.deepEqual(modules.modules.map(m=>m.id).sort(),fullModuleIds);
+      for(const [name,version]of Object.entries({dshmarket:'1.73.19','dsh-pet':'0.4.9',pnpm:'10.33.1',esbuild:'0.25.12'}))assert.equal(JSON.parse(await readFile(path.join(directory,'native-packages/node_modules',name,'package.json'))).version,version);
+      await access(path.join(directory,'native-packages/node_modules/dsh-pet/lib/atb-host.js'));
+      const status=await page.evaluate(()=>window.atbDesktop.invokeModule('rustdesk','status'));
+      assert.equal(status.portable,true);assert.equal(status.version,'1.5.3-atb.p2p1');
+      await page.screenshot({path:path.join(results,'full-native.png')});
+      report.native={passed:true,checks:['packaged default native entry','empty-data dependency preparation','fresh account and real DSH earth workspace','four modules','market and pet compiled','bundled RustDesk selected']};
+    }finally{await writeFile(path.join(results,'native-startup.log'),log.join(''));}
+  }finally{await app?.close();await rm(directory,{recursive:true,force:true,maxRetries:10,retryDelay:300});}
 }
 report.passed = true;
 await writeFile(path.join(results, 'report.json'), JSON.stringify(report, null, 2) + '\n');

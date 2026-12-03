@@ -64,10 +64,10 @@ function decision(content, turn) {
   return { emotion: event.emotion, related: true, intensity: event.intensity, quote: event.quote, sourceRole: event.sourceRole };
 }
 
-export function createMemoryAgent({ memory, request, getSettings, isAllowed = () => true }) {
+export function createMemoryAgent({ memory, request, getSettings, isAllowed = () => true, complete }) {
   const jobs = new Map(); let closing = false, generation = 0;
-  const fingerprint = current => JSON.stringify([current?.baseUrl, current?.apiKey, current?.model, current?.protocol, current?.memoryMode]);
-  const enabled = current => current && current.memoryMode !== 'off' && current.baseUrl && current.model && current.apiKey;
+  const fingerprint = current => JSON.stringify(complete ? [current?.memoryMode] : [current?.baseUrl, current?.apiKey, current?.model, current?.protocol, current?.memoryMode]);
+  const enabled = current => current && current.memoryMode !== 'off' && (complete || current.baseUrl && current.model && current.apiKey);
   function start(owner, kind, options) {
     const current = getSettings();
     if (closing || !owner || !enabled(current) || isAllowed(owner) === false || options.signal?.aborted || options.checkSession?.() === false) return null;
@@ -76,7 +76,7 @@ export function createMemoryAgent({ memory, request, getSettings, isAllowed = ()
     if (!jobs.has(key) && jobs.size >= 32) return null;
     const controller = new AbortController(), epoch = generation, initial = fingerprint(current);
     const signal = AbortSignal.any([controller.signal, ...(options.signal ? [options.signal] : []), AbortSignal.timeout(20000)]);
-    const job = { controller, signal, settings: { ...current }, key };
+    const job = { owner, controller, signal, settings: { ...current, ...(complete ? {protocol:'chat'} : {}) }, key };
     job.check = () => {
       if (closing || generation !== epoch || signal.aborted || jobs.get(key) !== job || fingerprint(getSettings()) !== initial || isAllowed(owner) === false || options.checkSession?.() === false) throw cancelled;
       return true;
@@ -92,6 +92,11 @@ export function createMemoryAgent({ memory, request, getSettings, isAllowed = ()
   }
   function finish(job) { if (job && jobs.get(job.key) === job) jobs.delete(job.key); }
   async function ask(job, history, { tools, forceSearch = false, classify = false } = {}) {
+    if (complete) {
+      const result = await wait(job, () => complete(job.owner,{messages:history,tools,forceSearch,maxTokens:1400,signal:job.signal,check:job.check}));
+      if (typeof result?.answer !== 'string' || !Array.isArray(result.calls)) throw Error('memory-model-unavailable');
+      return {content:result.answer,calls:result.calls};
+    }
     const current = job.settings, responses = current.protocol === 'responses';
     const payload = { model: current.model, stream: false, ...(responses ? { input: history, max_output_tokens: 1400, store: false, include: ['reasoning.encrypted_content'] } : { messages: history, max_tokens: 1400 }) };
     if (classify) {

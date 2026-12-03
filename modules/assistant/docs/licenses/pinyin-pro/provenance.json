@@ -7,7 +7,8 @@
   "archive": "https://registry.npmjs.org/pinyin-pro/-/pinyin-pro-3.28.1.tgz",
   "integrity": "sha512-oqz8ulwRgtUXRi0vbqEfGNly19zpyCxYrjhkk5TibGcgSW6eNwS5woajCXRwqURi8Ehc2yOFTiB4uNoZ+NJOnA==",
   "files": {
-    "pinyin-pro.js": "7250704d20d16399c7a75fbe218092987ce9fe75b7f891e5eef74d5a2a3d4223",
+    "pinyin-pro.js": "0a135489d94b52928424c22f1a8c21c2d1f15746bf69df3154384fc414e250aa",
     "LICENSE": "824f6069c5a59b0c1650d0fb9f8d091866c6019eb761c8e658dfc03f001eabd2"
-  }
+  },
+  "lineEndings": "Redistributed JavaScript uses repository-canonical LF. The prior CRLF working-copy SHA256 was 7250704d20d16399c7a75fbe218092987ce9fe75b7f891e5eef74d5a2a3d4223; code content is unchanged."
 }

@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>本机硬件 · ATB</title><link rel="stylesheet" href="/ui.css"><link rel="stylesheet" href="/modules/hardware/hardware.css"><script type="module" src="/modules/hardware/hardware.js"></script></head>
+<body><main>
+  <header><div><p class="eyebrow">LOCAL HARDWARE</p><h1>本机硬件</h1><p>切换屏幕输入，让电脑和游戏各就其位。</p></div><a id="back" href="/platform">返回工作区</a></header>
+  <section class="quick" aria-label="主屏快捷切换"><div><span class="badge">主屏幕</span><h2>现在，用哪台设备？</h2><p>DP 连接 PC · HDMI2 连接 Xbox</p></div><div class="actions"><button type="button" data-target="pc">切回 PC <small>DP</small></button><button type="button" class="xbox" data-target="xbox">切到 Xbox <small>HDMI2</small></button></div></section>
+  <div class="toolbar"><h2>我的屏幕</h2><button id="refresh" type="button">刷新状态</button></div>
+  <p id="status" role="status" aria-live="polite">正在读取屏幕输入源…</p><p id="error" role="alert" hidden></p>
+  <div id="monitors" class="monitors"></div>
+  <section class="voice"><h2>也可以直接对小金鱼说</h2><div class="phrases"><span>“把主屏切到 Xbox”</span><span>“切回电脑”</span><span>“副屏切到 HDMI1”</span></div><p>“切到 Xbox”和“切回电脑”默认只调整主屏幕。</p></section>
+  <footer>通过本机 I-Menu 控制，请保持 I-Menu 运行并开启显示器 DDC/CI。当前输入源不代表其他接口是否接线；切换结果请以实际画面为准。</footer>
+</main></body></html>

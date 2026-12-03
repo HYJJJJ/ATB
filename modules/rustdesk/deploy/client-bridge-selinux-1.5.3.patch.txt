@@ -1,0 +1,33 @@
+--- a/src/bridge_generated.rs
++++ b/src/bridge_generated.rs
+@@ -3317,6 +3317,16 @@
+             let api_id = id.wire2api();
+             move |task_callback| Ok(main_remove_peer(api_id))
+         },
++    )
++}
++fn wire_is_selinux_enforcing_impl() -> support::WireSyncReturn {
++    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync(
++        WrapInfo {
++            debug_name: "is_selinux_enforcing",
++            port: None,
++            mode: FfiCallMode::Sync,
++        },
++        move || Ok(is_selinux_enforcing()),
+     )
+ }
+ fn wire_main_has_hwcodec_impl() -> support::WireSyncReturn {
+--- a/src/bridge_generated.io.rs
++++ b/src/bridge_generated.io.rs
+@@ -1474,6 +1474,11 @@
+ }
+ 
+ #[no_mangle]
++pub extern "C" fn wire_is_selinux_enforcing() -> support::WireSyncReturn {
++    wire_is_selinux_enforcing_impl()
++}
++
++#[no_mangle]
+ pub extern "C" fn wire_main_has_hwcodec() -> support::WireSyncReturn {
+     wire_main_has_hwcodec_impl()
+ }

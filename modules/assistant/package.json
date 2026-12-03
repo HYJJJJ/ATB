@@ -1,6 +1,6 @@
 {
   "name": "@atb/assistant",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "private": true,
   "type": "module",
   "description": "ATB assistant, model connection, and local speech module",
@@ -8,7 +8,7 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@deepseek-ai/dsh-sdk-client": "0.2.2-rc.3",
+    "@deepseek-ai/dsh-sdk-client": "0.2.2-rc.5",
     "@modelcontextprotocol/sdk": "1.26.0",
     "@playwright/mcp": "0.0.85",
     "linkedom": "0.18.12",

@@ -40,6 +40,15 @@ for (const variant of ['full', 'core']) {
     const assistantRequire = createRequire(path.join(appDir, 'modules/assistant/package.json'));
     await access(path.join(path.dirname(assistantRequire.resolve('node/package.json')), 'bin/node.exe'));
     assistantRequire.resolve('@deepseek-ai/dsh-sdk-client');
+    const assistantPackage = JSON.parse(await readFile(path.join(appDir, 'modules/assistant/package.json'), 'utf8'));
+    const dshVersion = assistantPackage.dependencies['@deepseek-ai/dsh-sdk-client'];
+    const dshComponents = ['@deepseek-ai/dsh-sdk-client', '@deepseek-ai/dsh', '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'];
+    for (const name of dshComponents) {
+      const installed = JSON.parse(await readFile(assistantRequire.resolve(name + '/package.json'), 'utf8'));
+      assert.equal(installed.version, dshVersion, `bundled ${name} must match the declared DSH version`);
+    }
+    report.bundledDsh = { version: dshVersion, components: dshComponents };
+    console.log(`PASS bundled DSH ${dshVersion}: SDK, CLI, base and web application match`);
     const { createDshAgent } = await import(pathToFileURL(path.join(appDir, 'modules/assistant/server/dsh-agent.js')).href);
     let rounds = 0, calls = 0;
     const agent = createDshAgent({ request: async () => ++rounds === 1

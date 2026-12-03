@@ -5,7 +5,7 @@ ATB 的模块代码与第三方运行时、权重分别管理。第三方组件�
 | 组件 | 用途与来源 | 许可 |
 | --- | --- | --- |
 | Electron | Windows 桌面运行时，electron/electron | MIT，发行包附带 Chromium 等许可 |
-| DeepSeek Harness SDK/CLI 0.2.2-rc.3 | deepseek-ai/deepseek-harness，普通助手唯一执行核心 | MIT，保留各依赖包 LICENSE/NOTICE |
+| DeepSeek Harness SDK/CLI 0.2.2-rc.5 | deepseek-ai/deepseek-harness，普通助手唯一执行核心 | MIT，保留各依赖包 LICENSE/NOTICE |
 | dshmarket 1.73.19 | dsh-market/dsh-market，原生预览的社区插件市场；awesome-dsh-plugin 只提供目录数据 | MIT，安装包保留自身 LICENSE，社区插件分别遵循各自许可 |
 | dsh-music-panel 0.35.0 | Aliboder/dsh-music-panel，用户已装音乐插件；ATB 为结束通知生成独立 client 适配副本 | MIT（Aliboder），原始 client 保留，来源与许可副本见 `modules/assistant/docs/licenses/dsh-music-panel/` |
 | pnpm 10.33.1 | 原生预览的独立插件包管理工具 | MIT，安装包保留自身许可及依赖通知 |

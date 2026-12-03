@@ -2,7 +2,7 @@
   "id": "hardware",
   "name": "本机硬件",
   "description": "查询显示器输入源，通过页面或小金鱼语音切换 PC 与 Xbox",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "apiVersion": 1,
   "entry": "/modules/hardware/",
   "server": "server/index.js",

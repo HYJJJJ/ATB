@@ -93,7 +93,7 @@ test('faithful assistant renders in real DSH with original geometry, read-only j
     await writeFile(path.join(evidence,'settings-dom.html'),await frame.locator('body').innerHTML());
     await page.screenshot({ path: path.join(evidence, 'before-dark-settings.png') });
     // A fresh official profile opens Settings on General already.
-    await frame.getByText(/^(深色|Dark)$/, {exact:true}).click();
+    await frame.locator('button[class*=themeCube]').nth(1).click();
     await frame.waitForFunction(() => document.body.hasAttribute('data-ds-dark-theme'));
     await page.reload();
     const dark = page.frameLocator('#native-frame');

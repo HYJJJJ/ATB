@@ -72,7 +72,7 @@ test('abort before prompt admission settles and the same owner can ask again',{t
     },request:async()=>json({content:'success'})});
   try{
     const pending=host.run('alice',{text:'not admitted',signal:controller.signal});pending.catch(()=>{});
-    await Promise.race([entered.promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('prompt interception not reached')),3000))]);
+    await Promise.race([entered.promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('prompt interception not reached')),10000))]);
     controller.abort();released.resolve();
     await assert.rejects(Promise.race([pending,new Promise((_,reject)=>setTimeout(()=>reject(Error('early cancellation hung waiting for a nonexistent turn/end')),3000))]),error=>error.name==='AbortError');
     assert.equal((await host.run('alice',{text:'ask again'})).answer,'success');

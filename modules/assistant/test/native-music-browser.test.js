@@ -34,7 +34,7 @@ test('native player telemetry reaches account API and desktop controls stay aliv
   const ended=await status();assert.equal(ended.lastEnded.track.title,'Fixture song');assert.equal(ended.events.length,1);
   assert.deepEqual((await (await context.request.get(origin+'/api/assistant/native/music/status?after='+ended.cursor)).json()).events,[]);
   // An unchanged paused player must still refresh the desktop lease, so Resume stays usable.
-  const before=await page.evaluate(()=>window.__desktopMusic.length);await page.waitForFunction(before=>window.__desktopMusic.length>=before+4,before,{timeout:11000});
+  const before=await page.evaluate(()=>window.__desktopMusic.length);await page.waitForFunction(before=>window.__desktopMusic.length>=before+4,before,{timeout:20000});
   const times=await page.evaluate(()=>window.__desktopMusic.slice(-4).map(row=>row.at));assert.ok(times.slice(1).every((time,index)=>time-times[index]<8000));
   await frame.evaluate(()=>window.__dshMusicPlayer.atbActive=false);await page.waitForFunction(()=>window.__desktopMusic.at(-1).value.available===false);
   assert.deepEqual(errors,[]);

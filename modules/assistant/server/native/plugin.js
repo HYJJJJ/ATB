@@ -10,6 +10,7 @@ import {installModelDefault,registerModelDefaultRoute} from './model-default.js'
 import {installMusicState} from './music-state.js';
 import {confineWorkspaceFiles,imagePresentationInstructions} from './workspace-files.js';
 import {installSessionTrash,registerSessionTrashRoute} from './session-trash.js';
+import {protectAssistantWorkspace,registerWorkspacePolicyRoute} from './workspace-policy.js';
 import { credentialKey, isCredentialKeySegment } from '@deepseek-ai/dsh-credentials';
 
 export const name='atb-native';
@@ -48,7 +49,7 @@ export async function apply(ctx){
     }
   }
   if(legacy)ctx.llm.registerAdapter(['atb'],new Adapter());
-  confineWorkspaceFiles(ctx.workspaceFiles);
+  confineWorkspaceFiles(ctx.workspaceFiles,process.cwd(),{registeredRoots:()=>ctx.workspaceRegistry.list().map(row=>row.path)});
   ctx.systemPrompt.section({name:'atb:image-presentation',order:ctx.systemPrompt.getSectionOrder('DELIVERABLE_FILE_REFERENCES')+1,text:imagePresentationInstructions});
   const modelDefault=installModelDefault(ctx);await modelDefault.ready;
   registerModelDefaultRoute(ctx,modelDefault);
@@ -59,6 +60,8 @@ export async function apply(ctx){
   // DSH deliberately disables a blank conversation's composer without a
   // registered workspace. SDK cwd alone does not register or attach one.
   const workspace=await ctx.workspaceRegistry.create(process.cwd(),'小鲸鱼');
+  protectAssistantWorkspace(ctx,workspace);
+  registerWorkspacePolicyRoute(ctx,workspace);
   const previousHome=process.env.ATB_DSH_HOME;
   for(const row of (await ctx.sessionController.list({},AbortSignal.timeout(10000))).items){
     if(!row.cwd||ctx.workspaceRegistry.list().some(item=>item.sessionIds.includes(row.sessionId)))continue;

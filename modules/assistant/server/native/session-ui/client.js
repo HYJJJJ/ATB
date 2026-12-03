@@ -1,6 +1,14 @@
 window.__ModuleLoader__.load({id:'@atb/dsh-session-ui',factory:require=>{
   const React=require('react'),h=React.createElement,{Button}=require('@deepseek-ai/dsh-client-ui-primitives');
-  return {inject:['slots','contextMenus','sessions','uiWorkspace'],apply(ctx){
+  return {inject:['slots','contextMenus','sessions','uiWorkspace','remoteAccess'],async apply(ctx){
+    const response=await fetch('/atb-native/workspaces/policy');
+    if(!response.ok)throw Error('无法读取默认工作区设置');
+    const {protectedWorkspaceId}=await response.json();
+    const access=ctx.remoteAccess,source=access.source;
+    const denied={getSnapshot:()=>false,subscribe:()=>()=>{}};
+    const guardedSource=function(kind,id,action){return kind==='workspace'&&id===protectedWorkspaceId&&action==='workspace/delete'?denied:source.call(this,kind,id,action);};
+    access.source=guardedSource;
+    ctx.effect(()=>()=>{if(access.source===guardedSource)access.source=source;});
     let snapshot=null;const listeners=new Set();
     const publish=value=>{snapshot=value;for(const listener of listeners)listener();};
     const request=async body=>{const response=await fetch('/atb-native/sessions/trash',body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const value=await response.json();if(!response.ok)throw Error(value.error||'回收站操作失败');return value;};

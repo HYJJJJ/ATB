@@ -4,11 +4,14 @@ import {RemoteError} from '@deepseek-ai/dsh-typert-protocol';
 
 // Browser file RPCs have no agent permission prompt. Keep them within this
 // account's workspace even when model tools have full filesystem access.
-export function confineWorkspaceFiles(service,workspace=process.cwd()){
-  const root=realpath(workspace);
+export function confineWorkspaceFiles(service,workspace=process.cwd(),{registeredRoots=()=>[workspace]}={}){
   const check=async(scope,file,signal)=>{
     signal?.throwIfAborted();
-    const base=await root,requested=path.resolve(scope.workspaceRoot,file);
+    const requestedRoot=path.resolve(scope.workspaceRoot);
+    const allowed=await Promise.all(registeredRoots().map(root=>realpath(root).catch(()=>null)));
+    const base=await realpath(requestedRoot);
+    if(!allowed.some(root=>root&&path.relative(root,base)===''))throw new RemoteError('workspace-file/outside-workspace','File preview is outside a registered account workspace',{});
+    const requested=path.resolve(base,file);
     const inside=target=>{const relative=path.relative(base,target);return relative!=='..'&&!relative.startsWith('..'+path.sep)&&!path.isAbsolute(relative);};
     if(!inside(requested))throw new RemoteError('workspace-file/outside-workspace','File preview is outside this account workspace',{});
     const target=await realpath(requested);

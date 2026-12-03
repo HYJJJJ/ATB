@@ -69,7 +69,9 @@ git pull --ff-only
 
 Git 会同步源码和启动脚本，DSH 依赖由启动脚本按锁文件下载。`main` 可能比历史 Release 更新，以当前源码为准；不需要等待新的 EXE。ZIP 用户将新版源码解压到新目录时，应设置同一个 `ATB_DATA_DIR` 才能复用原账户和数据；不要删除原数据目录。
 
-RustDesk 源码首次使用时，点击模块内“打开客户端”会自动准备并校验我们的 ATB 版本，后续复用缓存，无需另装官方客户端；full 历史包则已带上该文件。
+RustDesk 客户端已随仓库放在 `modules/rustdesk/runtime/ATB-RustDesk.exe`，点击模块内“打开客户端”即可校验并启动 ATB 修订版，无需另装官方版，也无需首次在线下载客户端。只有该文件被删除且没有其他已安装客户端时，才尝试下载恢复。
+
+DSH 侧栏“添加工作区”可选择已有文件夹，也可在系统选择窗口中新建文件夹。小鲸鱼是助手的默认工作区，始终保留；其他工作区可以右键删除，移除后磁盘文件和会话记录仍会保留。
 
 仅需要 HTTP/HTTPS 服务与网页时使用 **`Start-ATB-Service.cmd`** / `npm start`；旧 `Start-ATB.cmd` 已统一为 DSH 桌面入口。人物检测权重可另运行 `npm run setup:model`；语音识别及本地 TTS 仍按模块说明初始化，不把个人模型、API 密钥和聊天上传 Git。仅准备运行依赖、暂不打开桌面时，可运行 `Start-ATB-Desktop.cmd --setup-only`。
 

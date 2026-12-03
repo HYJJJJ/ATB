@@ -14,7 +14,7 @@ export function nativeProfilePatch({plugin=fileURLToPath(new URL('./plugin.js',i
       // These host RPCs grant unrestricted local reads or process launch independently
       // of agent tools. Native fs-sandbox fences writes only, so it cannot protect
       // ATB settings, private diaries or another account's data from these surfaces.
-      'terminal-controller','directory-picker','open-in-app','file-reference-local',
+      'terminal-controller','open-in-app','file-reference-local',
       'ui-sidebar-files','ui-sidebar-terminal','ui-open-in-app','ui-file-actions',
       'tool-working-directory',
     ].map(id=>({id,disabled:true})),

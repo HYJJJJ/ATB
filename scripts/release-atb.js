@@ -9,8 +9,13 @@ import { pathToFileURL } from 'node:url';
 import { root, releaseDirectory, runtimePackage, sha256, fileList, assertRuntimePath, sourceMetadata, fullModuleIds } from './package-atb.js';
 
 const require = createRequire(import.meta.url);
+const bundledClientPath='modules/rustdesk/runtime/ATB-RustDesk.exe';
+export function assertPublicBinary(content,filename){
+  if(filename!==bundledClientPath||createHash('sha256').update(content).digest('hex')!==require('../modules/rustdesk/desktop/client-release.cjs').sha256)throw Error(`Public binary checksum rejected: ${filename}`);
+}
 const privatePath = /(?:^|\/)(?:data|certs|private|desktop-profile|voice-runtime|tts-runtime|qwen-tts-runtime|\.venv|venv|test-results|node_modules|exports|\.git)(?:\/|$)|(?:^|\/)release[^/]*\/|(?:^|\/)\.env(?:\.|$)|\.(?:log|pem|key|crt|cer|pfx|p12|dpapi|sqlite|db|onnx|exe|zip)$/i;
 export function assertPublicSourcePath(filename) {
+  if(filename===bundledClientPath)return;
   if (filename.includes('\\') || filename.startsWith('/') || filename.split('/').some(part => part === '..') || privatePath.test(filename)) throw Error(`Private or unsafe source path rejected: ${filename}`);
   const allowed = /^(?:package(?:-lock)?\.json|README\.md|LICENSE|\.gitignore|\.gitattributes|Start-ATB(?:-Desktop|-Native|-Service)?\.cmd)$/i.test(filename)
     || /^\.github\/workflows\/release\.yml$/.test(filename)
@@ -137,7 +142,8 @@ export async function verifyArchive(filename, sourceCommit, version) {
   for (const name of tracked) {
     assertPublicSourcePath(name);
     const buffer = files.get(name).getData();
-    assertPublicText(buffer.toString('utf8'), name);
+    if(name===bundledClientPath)assertPublicBinary(buffer,name);
+    else assertPublicText(buffer.toString('utf8'), name);
     const result = spawnSync('git', ['show', `${sourceCommit}:${name}`], { cwd: root, windowsHide: true, maxBuffer: 32 * 1024 * 1024 });
     if (result.status !== 0 || !createHash('sha256').update(buffer).digest().equals(createHash('sha256').update(result.stdout).digest())) throw Error(`Archive differs from source commit: ${name}`);
   }

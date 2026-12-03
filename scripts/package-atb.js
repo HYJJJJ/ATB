@@ -150,10 +150,13 @@ export async function stageVariant(variant, { stageRoot = path.join(root, 'test-
       }
       if (id === 'rustdesk') {
         const client = require('../modules/rustdesk/desktop/client-release.cjs');
-        const cache = path.join(root, 'test-results/atb/downloads', client.asset);
+        let cache = path.join(source, 'runtime', client.file),bundled=true;
+        try { await access(cache); }
+        catch(error){if(error.code!=='ENOENT')throw error;bundled=false;cache=path.join(root,'test-results/atb/downloads',client.asset);}
         await mkdir(path.dirname(cache), { recursive: true });
         let valid = false;
         try { valid = await sha256(cache) === client.sha256; } catch (error) { if (error.code !== 'ENOENT') throw error; }
+        if(bundled&&!valid)throw Error('Bundled RustDesk release checksum mismatch');
         if (!valid) {
           const response = await fetch(client.url, { signal: AbortSignal.timeout(180000) });
           if (!response.ok) throw Error('RustDesk release download failed: ' + response.status);

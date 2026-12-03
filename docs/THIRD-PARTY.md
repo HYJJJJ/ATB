@@ -26,4 +26,4 @@ ATB 的模块代码与第三方运行时、权重分别管理。第三方组件�
 
 当前源码工作区包含助手 `public/vision` 下固定版本的人脸模型资产，随助手资源分发；Windows full 暂存规则包括这些资产和官方 YOLOX tiny 权重，core 包没有模块或模型。正式发行需按发布流程核对暂存文件、源码来源和模型摘要。语音依赖及权重由初始化脚本单独下载。第三方原始代码、完整许可和对应源码以模块元数据、固定版本下载来源和包内 LICENSE/NOTICE 为准。
 
-ATB RustDesk 对应源码：https://github.com/HYJJJJ/ATB/tree/ATB_Rustdesk 。Windows 完整版内嵌固定发行 EXE，构建和每次启动核对 SHA256；不将本机远控账户、密码或服务配置带入程序。
+ATB RustDesk 对应源码：https://github.com/HYJJJJ/ATB/tree/ATB_Rustdesk 。源码仓库及 Windows 完整版均内嵌固定发行 EXE，公开源码归档、构建和每次启动核对 SHA256；不将本机远控账户、密码或服务配置带入程序。

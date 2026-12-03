@@ -12,13 +12,13 @@ const require = createRequire(import.meta.url);
 const privatePath = /(?:^|\/)(?:data|certs|private|desktop-profile|voice-runtime|tts-runtime|qwen-tts-runtime|\.venv|venv|test-results|node_modules|exports|\.git)(?:\/|$)|(?:^|\/)release[^/]*\/|(?:^|\/)\.env(?:\.|$)|\.(?:log|pem|key|crt|cer|pfx|p12|dpapi|sqlite|db|onnx|exe|zip)$/i;
 export function assertPublicSourcePath(filename) {
   if (filename.includes('\\') || filename.startsWith('/') || filename.split('/').some(part => part === '..') || privatePath.test(filename)) throw Error(`Private or unsafe source path rejected: ${filename}`);
-  const allowed = /^(?:package(?:-lock)?\.json|README\.md|LICENSE|\.gitignore|\.gitattributes|Start-ATB(?:-Desktop|-Native)?\.cmd)$/i.test(filename)
+  const allowed = /^(?:package(?:-lock)?\.json|README\.md|LICENSE|\.gitignore|\.gitattributes|Start-ATB(?:-Desktop|-Native|-Service)?\.cmd)$/i.test(filename)
     || /^\.github\/workflows\/release\.yml$/.test(filename)
     || /^docs\/(?:MODULES|RELEASING|RELEASE|DEPLOYMENT|SECURITY|THIRD-PARTY)\.md$/.test(filename)
     || /^deploy\/[a-zA-Z0-9_.\/-]+$/.test(filename)
     || /^desktop\/(?:main|preload|module-host|service|trust|ui-source|tray|music|electron-builder|native-launch|native-permissions)\.cjs$|^desktop\/connect\.(?:js|css|html)$|^desktop\/(?:tray|media-(?:previous|next|pause|play))\.png$/.test(filename)
     || /^(?:server\/[^/]+\.js|public\/[^/]+\.(?:js|css|html|svg)|test\/[^/]+\.test\.js)$/.test(filename)
-    || /^scripts\/(?:package-atb|release-atb|check|test-all|test-packaged-atb|test-local-desktop-ui|network|setup-cert)\.js$/.test(filename)
+    || /^scripts\/(?:package-atb|release-atb|check|test-all|test-packaged-atb|test-local-desktop-ui|network|setup-cert)\.js$|^scripts\/start-desktop\.cjs$/.test(filename)
     || /^modules\/(?:assistant|freecamera|hardware|rustdesk)\/(?:module\.json|package(?:-lock)?\.json|README\.md)$/.test(filename)
     || /^modules\/freecamera\/(?:RECORDING-ARCHIVE\.md|archive\/(?:baidu|receiver|store|verify|worker)\.js|archive\/package\.json)$/.test(filename)
     || /^modules\/assistant\/docs\/licenses\/(?:node|pinyin-pro|dsh-pet|dsh-music-panel)\/(?:LICENSE(?:\.txt)?|provenance\.json)$/.test(filename)

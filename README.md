@@ -1,6 +1,8 @@
 # ATB · All The Best
 
-ATB 是一个以桌面 AI 助手为中心的 Windows 本机工具平台，将语音对话、桌面小助手、摄像头监控和远程控制放在同一套界面里。账户、API 设置和私人数据保存在本机；摄像头模块可以单独连接远程服务。
+本项目直接启动 DeepSeek Harness（DSH）桌面，ATB（All The Best）作为侧栏内嵌功能提供语音对话、桌面小助手、摄像头监控和远程控制。账户、API 设置和私人数据保存在本机；摄像头模块可以单独连接远程服务。
+
+**当前以源码更新为主：下载或拉取本仓库后，双击 `Start-ATB-Desktop.cmd`。默认打开 DSH，ATB 在 DSH 左侧；无需另外克隆 DSH 仓库。** 首次需要安装 Node.js 22+（含 npm）并联网，脚本会自动准备锁定依赖、Electron、插件市场和桌宠。已有安装包保留在 Releases，后续默认只更新源码。
 
 ## 主要功能
 
@@ -36,7 +38,7 @@ ATB 是一个以桌面 AI 助手为中心的 Windows 本机工具平台，将语
 
 当前 0.9.1 源码及完整版构建使用 DSH `0.2.2-rc.5`。实验性 alpha 单独评估，不在启动时无验证替换依赖。实际兼容检查结果及边界见 [DSH 升级记录](modules/assistant/docs/DSH-UPGRADE.md)。
 
-## 下载与运行
+## 历史安装包
 
 在仓库 Releases 下载同版本文件：
 
@@ -50,21 +52,22 @@ ATB 是一个以桌面 AI 助手为中心的 Windows 本机工具平台，将语
 
 连接远程摄像头服务时，在摄像头模块填写 HTTPS 地址并导入该服务的公开根证书，再使用远程服务账户登录。平台和助手继续使用本机账户及数据。iPhone 摄像头网页需要 HTTPS、证书信任、摄像头/麦克风权限及前台运行。
 
-## 从源码运行
+## 从源码运行与更新
 
-需要 Node.js 22+；Windows 桌面构建需要 x64 环境。
+Windows x64 先安装 Node.js 22+（含 npm）。克隆整个本仓库，或下载 main 分支的 ZIP 后解压；保留 `desktop/`、`scripts/`、`modules/` 和锁文件等完整目录。无需安装 Git 才能运行 ZIP。
+
+双击根目录 **`Start-ATB-Desktop.cmd`**，或在仓库目录运行 `npm run desktop`。`Start-ATB.cmd`、`Start-ATB-Native.cmd` 是相同桌面入口。脚本会在首次运行或锁文件变化时执行 `npm ci`，准备平台与助手依赖，并检查 Electron；后续版本一致时直接复用，接着打开 **DSH 原生界面**。安装失败会显示错误并停止，下次启动可以重试；不会打开旧安装包代替源码。
+
+使用 Git 更新时，先从系统托盘选择“退出 ATB”（直接关闭窗口只会隐藏），然后：
 
 ```powershell
-npm ci
-npm ci --prefix modules/assistant
-node node_modules/electron/install.js
-npm run setup:model
-npm start
-# 桌面模式
-npm run desktop
+git pull --ff-only
+.\Start-ATB-Desktop.cmd
 ```
 
-也可以使用根目录 `Start-ATB.cmd` 或 `Start-ATB-Desktop.cmd`。桌面源码预览只运行当前源码。更新后请从系统托盘选择“退出 ATB”再启动；直接关闭主窗口只会隐藏。
+Git 会同步源码和启动脚本，DSH 依赖由启动脚本按锁文件下载。`main` 可能比历史 Release 更新，以当前源码为准；不需要等待新的 EXE。ZIP 用户将新版源码解压到新目录时，应设置同一个 `ATB_DATA_DIR` 才能复用原账户和数据；不要删除原数据目录。
+
+仅需要 HTTP/HTTPS 服务与网页时使用 **`Start-ATB-Service.cmd`** / `npm start`；旧 `Start-ATB.cmd` 已统一为 DSH 桌面入口。人物检测权重可另运行 `npm run setup:model`；语音识别及本地 TTS 仍按模块说明初始化，不把个人模型、API 密钥和聊天上传 Git。仅准备运行依赖、暂不打开桌面时，可运行 `Start-ATB-Desktop.cmd --setup-only`。
 
 ### 原生 DSH 桌面
 

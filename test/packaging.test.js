@@ -36,6 +36,8 @@ test('runtime inventory rejects private data and module leakage into core', () =
 
 test('native UI package metadata survives runtime staging while preview account data is excluded',async t=>{
   assert.doesNotThrow(()=>assertPublicSourcePath('Start-ATB-Native.cmd'));
+  assert.doesNotThrow(()=>assertPublicSourcePath('scripts/start-desktop.cjs'));
+  assert.doesNotThrow(()=>assertPublicSourcePath('Start-ATB-Service.cmd'));
   assert.throws(()=>assertPublicSourcePath('native-preview/native-packages/package.json'));
   const directory=await mkdtemp(path.join(tmpdir(),'atb-native-stage-'));t.after(()=>rm(directory,{recursive:true,force:true}));
   const source=path.join(directory,'source'),target=path.join(directory,'target');

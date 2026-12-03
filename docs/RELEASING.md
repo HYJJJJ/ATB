@@ -1,6 +1,10 @@
 # 发布 ATB
 
-仅在用户明确要求上传或发布时执行本流程。日常改动只在本地实现和验证，不自动 push、打标签或创建 Release。Start-ATB-Desktop.cmd 只运行当前源码，便于验证尚未发布的改动；缺少开发依赖会提示安装，不回退到旧打包程序。桌面界面与远程服务的边界见 DESKTOP-AND-REMOTE-SERVICES.md。
+2026-12-03起，用户要求更新仓库时，默认只提交和推送源码及一键启动脚本；不自动生成安装包、打标签或创建 Release。日常改动仍只在本地实现和验证，不自动 push；本文件下面的完整打包流程仅在用户另外明确要求安装包或正式发行时执行。旧版 Release 保留，不因 main 的源码更新而覆盖。
+
+Start-ATB.cmd / Start-ATB-Desktop.cmd / Start-ATB-Native.cmd / npm run desktop 使用 scripts/start-desktop.cjs 自动准备当前锁定依赖和 Electron，再进入 desktop/native-launch.cjs，默认打开 DSH，ATB 内嵌在侧栏。Windows 首次需 Node22+、npm 和联网；锁文件变化会重新安装对应依赖，不回退到旧打包程序。只启动网页服务使用独立 Start-ATB-Service.cmd / npm start。源码交付需检查全新目录首次准备、重复启动与依赖更新，并验证真实原生界面；不以维护者已有 node_modules 作为新克隆可用的证据。
+
+下面仅适用于明确要求的完整安装包发行。
 
 每次发布必须同时包含新的源码提交、同版本源码 ZIP、Windows x64 full/core 两个便携程序及 SHA256SUMS。不发布只更改版本号却没有源码变化的版本。构建机需 Windows x64、Node22+，依赖按 package-lock.json 安装。
 

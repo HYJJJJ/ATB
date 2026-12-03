@@ -108,3 +108,78 @@ test('an installer exit code cannot hide an incomplete Electron runtime', t => {
   assert.throws(() => load().startDesktop({ ...context, run, args: [] }), /Electron.*incomplete|Electron.*完整/);
   assert.equal(context.calls.some(call => call.args.some(arg => arg.endsWith('native-launch.cjs'))), false);
 });
+
+
+test('Electron network failure retries another source without reinstalling completed dependencies', t => {
+  const context = fixture(t);
+  load().prepareDesktop(context);
+  rmSync(path.join(context.root, 'node_modules/electron/dist'), { recursive: true });
+  rmSync(path.join(context.root, 'node_modules/electron/path.txt'));
+  context.calls.length = 0;
+  const downloads = [];
+  const run = (command, args, options) => {
+    if (args.some(arg => arg.endsWith(path.join('electron', 'install.js')))) {
+      downloads.push(options);
+      if (downloads.length === 1) return { status: 1 }; // user's fetch failed
+    }
+    return context.run(command, args, options);
+  };
+  load().startDesktop({ ...context, env: {}, run, args: [] });
+  assert.equal(downloads.length, 2);
+  assert.equal(downloads[0].env.ELECTRON_MIRROR, 'https://npmmirror.com/mirrors/electron/');
+  assert.equal(downloads[0].env.ELECTRON_CUSTOM_DIR, '{{ version }}');
+  assert.equal(downloads[1].env.ELECTRON_MIRROR, undefined, 'fallback is official GitHub');
+  assert.ok(downloads.every(item => item.timeout > 0 && item.timeout <= 300000));
+  assert.equal(context.calls.filter(call => call.args.includes('ci')).length, 0);
+  assert.ok(context.calls.at(-1).args[0].endsWith('native-launch.cjs'));
+});
+
+test('failed Electron sources stop before desktop and remain retryable next launch', t => {
+  const context = fixture(t), attempts = [];
+  const run = (command, args, options) => {
+    if (args.some(arg => arg.endsWith(path.join('electron', 'install.js')))) {
+      attempts.push(options);
+      return { error: Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' }), status: null };
+    }
+    return context.run(command, args, options);
+  };
+  assert.throws(() => load().startDesktop({ ...context, env: {}, run, args: [] }), /Electron.*download|Electron.*下载/i);
+  assert.equal(attempts.length, 2);
+  assert.equal(context.calls.some(call => call.args.some(arg => arg.endsWith('native-launch.cjs'))), false);
+  context.calls.length = 0;
+  load().startDesktop({ ...context, env: {}, args: [] });
+  assert.equal(context.calls.filter(call => call.args.includes('ci')).length, 0);
+  assert.ok(context.calls.at(-1).args[0].endsWith('native-launch.cjs'));
+});
+
+test('custom Electron mirrors are retained and remote checksum overrides never replace package hashes', t => {
+  const context = fixture(t), attempts = [];
+  const env = { npm_config_electron_mirror: 'https://example.invalid/electron/', ELECTRON_CUSTOM_DIR: 'custom', electron_use_remote_checksums: '1', npm_config_electron_use_remote_checksums: '1' };
+  const run = (command, args, options) => {
+    if (args.some(arg => arg.endsWith(path.join('electron', 'install.js')))) {
+      attempts.push(options.env);
+      if (attempts.length === 1) return { status: 1 };
+    }
+    return context.run(command, args, options);
+  };
+  load().startDesktop({ ...context, env, run, args: [] });
+  assert.equal(attempts.length, 2);
+  for (const item of attempts) {
+    assert.equal(item.npm_config_electron_mirror, env.npm_config_electron_mirror);
+    assert.equal(item.ELECTRON_MIRROR, undefined);
+    assert.equal(item.ELECTRON_CUSTOM_DIR, 'custom');
+    assert.equal(item.electron_use_remote_checksums, undefined);
+    assert.equal(item.npm_config_electron_use_remote_checksums, undefined);
+  }
+  assert.equal(env.electron_use_remote_checksums, '1', 'caller environment is not mutated');
+});
+
+test('Windows npm setup never passes an argument array with shell true', t => {
+  const context = fixture(t), optionsSeen = [];
+  const run = (command, args, options) => {
+    optionsSeen.push({ command, args, shell: options.shell });
+    return context.run(command, args, options);
+  };
+  load().prepareDesktop({ ...context, run });
+  assert.ok(optionsSeen.every(call => !(call.shell && call.args.length)), 'avoids Node DEP0190');
+});

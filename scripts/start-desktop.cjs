@@ -28,7 +28,10 @@ function prepareDesktop({ root, run = spawnSync, env = process.env, platform = p
       // Install Electron explicitly below so npm cannot leave an ambiguous
       // half-downloaded runtime, and keep dev tools even under NODE_ENV=production.
       const installEnv = { ...env, ELECTRON_SKIP_BINARY_DOWNLOAD: '1' };
-      invoke(platform === 'win32' ? 'npm.cmd' : 'npm', ['ci', '--include=dev', '--include=optional', '--no-audit', '--no-fund'], folder, installEnv, platform === 'win32');
+      const npmArgs = ['ci', '--include=dev', '--include=optional', '--no-audit', '--no-fund'];
+      // cmd.exe is required for npm.cmd. All its command arguments are fixed;
+      // shell:true plus an argument array triggers Node DEP0190.
+      invoke(platform === 'win32' ? (env.ComSpec || 'cmd.exe') : 'npm', platform === 'win32' ? ['/d', '/s', '/c', 'npm.cmd', ...npmArgs] : npmArgs, folder, installEnv);
       if (!dependenciesReady()) throw Error(`Dependency installation is incomplete: ${relative || 'platform'}. Run this script again to retry.`);
       fs.writeFileSync(marker, fingerprint);
     }
@@ -45,8 +48,25 @@ function prepareDesktop({ root, run = spawnSync, env = process.env, platform = p
   if (!electronReady()) {
     log(`[ATB] Preparing Electron ${version}. Keep the network connected.`);
     const installEnv = { ...env }; delete installEnv.ELECTRON_SKIP_BINARY_DOWNLOAD; delete installEnv.ELECTRON_RUN_AS_NODE;
-    invoke(process.execPath, [path.join(electron, 'install.js')], root, installEnv);
-    if (!electronReady()) throw Error('Electron installation is incomplete. Check the download error above and run this script again.');
+    // Keep the official package's pinned checksums, including for mirror downloads.
+    for (const key of Object.keys(installEnv)) if (/^(?:npm_config_)?electron_use_remote_checksums$/i.test(key)) delete installEnv[key];
+    const customSource = Object.keys(installEnv).some(key => /(?:^|_)electron_(?:mirror|nightly_?mirror|custom_?(?:dir|filename|version))$/i.test(key) && installEnv[key]);
+    const sources = customSource ? [installEnv, installEnv] : [
+      { ...installEnv, ELECTRON_MIRROR: 'https://npmmirror.com/mirrors/electron/', ELECTRON_CUSTOM_DIR: '{{ version }}' },
+      installEnv,
+    ];
+    let installed = false;
+    for (const [index, sourceEnv] of sources.entries()) {
+      const label = customSource ? 'configured source' : index === 0 ? 'npmmirror' : 'official GitHub';
+      log(`[ATB] Electron download ${index + 1}/${sources.length}: ${label} (SHA256 verification enabled).`);
+      const result = run(process.execPath, [path.join(electron, 'install.js')], { cwd: root, env: sourceEnv, windowsHide: true, stdio: 'inherit', timeout: 300000 });
+      if (!result.error && result.status === 0) {
+        if (!electronReady()) throw Error('Electron installation is incomplete. Check the download error above and run this script again.');
+        installed = true; break;
+      }
+      log(`[ATB] Electron download failed${result.error?.code === 'ETIMEDOUT' ? ' (5 minute timeout)' : ''}.${index + 1 < sources.length ? ' Retrying...' : ''}`);
+    }
+    if (!installed) throw Error('Electron download failed. Check your network/proxy or set ELECTRON_MIRROR, then run Start-ATB-Desktop.cmd again. Completed npm dependencies are kept.');
   }
 }
 

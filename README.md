@@ -58,6 +58,8 @@ Windows x64 先安装 Node.js 22+（含 npm）。克隆整个本仓库，或下�
 
 双击根目录 **`Start-ATB-Desktop.cmd`**，或在仓库目录运行 `npm run desktop`。`Start-ATB.cmd`、`Start-ATB-Native.cmd` 是相同桌面入口。脚本会在首次运行或锁文件变化时执行 `npm ci`，准备平台与助手依赖，并检查 Electron；后续版本一致时直接复用，接着打开 **DSH 原生界面**。安装失败会显示错误并停止，下次启动可以重试；不会打开旧安装包代替源码。
 
+Electron 下载默认使用 npmmirror，失败后自动尝试官方 GitHub，每次最多等待 5 分钟；两种来源都按 Electron npm 包内置的 SHA256 校验。已设置 `ELECTRON_MIRROR` 或相关 Electron 下载配置时保留你的设置并重试一次。失败后重新双击可接着准备，无需删除已安装依赖。`npm warn deprecated` 是依赖弃用提示，不代表安装失败；以最后的错误和启动结果为准。
+
 使用 Git 更新时，先从系统托盘选择“退出 ATB”（直接关闭窗口只会隐藏），然后：
 
 ```powershell

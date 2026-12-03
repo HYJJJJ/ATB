@@ -50,3 +50,6 @@ modules/*/docs/20??-??-??-*.md
 # Native assistant generated installations and isolated profiles.
 /native-packages/
 /native-preview/
+
+# RustDesk client prepared from a pinned, checksum-verified release on first use.
+/modules/rustdesk/runtime/

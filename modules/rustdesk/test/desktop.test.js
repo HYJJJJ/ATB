@@ -103,7 +103,7 @@ test('full build prefers the checksum-verified ATB launcher and connects only af
   const release=require('../desktop/client-release.cjs');
   const entry=fileURLToPath(new URL('../desktop/index.cjs',import.meta.url)),localRequire=createRequire(entry);
   const source=fs.readFileSync(entry,'utf8'),fixtureModule={exports:{}};
-  runInNewContext(source,{require:name=>name==='node:crypto'?{createHash:()=>({update:()=>({digest:()=>release.sha256})})}:localRequire(name),module:fixtureModule,__dirname:path.dirname(entry),process});
+  runInNewContext(source,{require:name=>name==='node:crypto'?{createHash:()=>({update:()=>({digest:()=>release.sha256})})}:localRequire(name),module:fixtureModule,__dirname:path.dirname(entry),process,AbortController});
   const bundledFactory=fixtureModule.exports.createDesktopModule;
   const bundle=path.resolve('modules/rustdesk/runtime',release.file),calls=[];
   t.mock.method(fs,'readFileSync',()=>Buffer.from('checksum fixture'));
@@ -126,4 +126,25 @@ test('a damaged bundled client is rejected without falling back or launching a p
   t.mock.method(fs,'existsSync',()=>true);t.mock.method(fs,'readFileSync',()=>Buffer.from('invalid-client'));
   let launched=false;t.mock.method(childProcess,'execFile',()=>{launched=true;});
   const instance=createDesktopModule();await assert.rejects(instance.handlers.open(),/校验失败/);assert.equal(launched,false);instance.close();
+});
+
+test('source checkout can prepare its ATB client on first click without an installed official client',async t=>{
+  if(process.platform!=='win32'){t.skip('Windows launcher');return;}
+  const release=require('../desktop/client-release.cjs');
+  const entry=fileURLToPath(new URL('../desktop/index.cjs',import.meta.url)),localRequire=createRequire(entry),fixtureModule={exports:{}};
+  runInNewContext(fs.readFileSync(entry,'utf8'),{require:name=>name==='node:crypto'?{createHash:()=>({update:()=>({digest:()=>release.sha256})})}:localRequire(name),module:fixtureModule,__dirname:path.dirname(entry),process,AbortController});
+  const bundle=path.resolve('modules/rustdesk/runtime',release.file);let ready=false,preparations=0;const calls=[];
+  t.mock.method(fs,'existsSync',file=>ready&&file===bundle);t.mock.method(fs,'readFileSync',()=>Buffer.from('fixture'));
+  t.mock.method(childProcess,'execFile',(file,args,options,callback)=>{calls.push(file);const child=new EventEmitter();child.unref=()=>{};queueMicrotask(()=>{child.emit('spawn');callback(null,'','');});return child;});
+  const instance=fixtureModule.exports.createDesktopModule({prepareClient:async destination=>{assert.equal(destination,bundle);preparations++;await new Promise(resolve=>setImmediate(resolve));ready=true;}});
+  const status=await instance.handlers.status();assert.equal(status.installed,false);assert.equal(status.canPrepare,true);assert.equal(preparations,0,'status does not download or launch');
+  const results=await Promise.all([instance.handlers.open(),instance.handlers.open()]);assert.equal(preparations,1);assert.ok(results.every(value=>value.launched&&value.portable));assert.deepEqual(calls,[bundle,bundle]);assert.equal((await instance.handlers.status()).portable,true);instance.close();
+});
+
+test('closing during first-use client preparation prevents any late client launch',async t=>{
+  if(process.platform!=='win32'){t.skip('Windows launcher');return;}
+  t.mock.method(fs,'existsSync',()=>false);let finish,signal,launches=0;
+  t.mock.method(childProcess,'execFile',()=>{launches++;throw Error('must not launch');});
+  const instance=createDesktopModule({prepareClient:(_destination,options)=>{signal=options.signal;return new Promise(resolve=>{finish=resolve;});}});
+  const pending=instance.handlers.open();await new Promise(resolve=>setImmediate(resolve));instance.close();assert.equal(signal.aborted,true);finish();await assert.rejects(pending,/已关闭/);assert.equal(launches,0);
 });

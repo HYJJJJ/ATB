@@ -48,16 +48,21 @@ async function launch(action, options, button) {
   button.disabled = true;
   const label = button.textContent; button.textContent = '正在启动…';
   notice('正在准备 RustDesk 客户端…');
-  try { const result = await invokeRustDesk(action, options); if (!result?.launched) throw Error(result?.error || '无法启动 RustDesk'); notice('已启动 RustDesk；请在客户端中继续操作'); }
+  try { const result = await invokeRustDesk(action, options); if (!result?.launched) throw Error(result?.error || '无法启动 RustDesk'); renderClient(result); notice('已启动 RustDesk；请在客户端中继续操作'); }
   catch (error) { notice(error.message, true); }
   finally { button.disabled = false; button.textContent = label; }
 }
 $('open-client').addEventListener('click', () => launch('open', {}, $('open-client')));
 $('connect-form').addEventListener('submit', event => { event.preventDefault(); const id = $('remote-id').value; if (!/^[0-9 ]{6,30}$/.test(id) || !/^[0-9]{6,20}$/.test(id.replaceAll(' ', ''))) { notice('请输入 6 至 20 位数字的 RustDesk ID', true); return; } void launch('connect', { id }, $('connect-client')); });
+function renderClient(result) {
+  $('native-state').textContent = result.installed ? (result.portable ? `ATB RustDesk ${result.version} · 便携客户端` : '已找到 Windows RustDesk 客户端 · 打开时自动启动本机服务') : result.canPrepare ? '首次打开会自动准备 ATB RustDesk 客户端，无需另行安装' : '当前系统无法直接启动 Windows 客户端';
+  $('open-client').disabled = !(result.installed || result.canPrepare);
+  $('connect-client').disabled = !(result.installed || result.canPrepare);
+}
 async function initDesktop() {
-  if (!desktopAvailable()) { $('native-state').textContent = '浏览器模式 · 下载并手动打开官方 RustDesk 客户端'; return; }
+  if (!desktopAvailable()) { $('native-state').textContent = '浏览器模式 · 请使用备用下载并手动打开 ATB RustDesk 客户端'; return; }
   document.documentElement.classList.add('desktop');
-  try { const result = await invokeRustDesk('status'); $('native-state').textContent = result.installed ? (result.portable ? `ATB RustDesk ${result.version} · 便携客户端` : '已找到 Windows RustDesk 客户端 · 打开时自动启动本机服务') : '尚未找到已安装客户端 · 请先从官方页面安装'; $('open-client').disabled = !result.installed; $('connect-client').disabled = !result.installed; }
+  try { renderClient(await invokeRustDesk('status')); }
   catch (error) { $('native-state').textContent = error.message; }
 }
 void initDesktop();

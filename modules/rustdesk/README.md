@@ -1,6 +1,6 @@
 # RustDesk 模块
 
-本目录是 ATB 的完整 RustDesk 接入模块，包含页面、API、桌面启动适配和测试。远控由官方 RustDesk 客户端执行，full 发行包只包含本适配模块，不包含第三方客户端。
+本目录是 ATB 的完整 RustDesk 接入模块，包含页面、API、桌面启动适配和测试。远控由 RustDesk 原生客户端执行。full 发行包包含经过 SHA256 校验的 ATB RustDesk 客户端；源码仓库保留模块和固定发行信息，首次点击“打开客户端”或“连接设备”会自动准备同版本客户端，不需要另装官方版。
 
 2026-12-01实机：另提供1.5.3-atb.p2p1便携测试客户端，配合既有hbbs候选补丁，已验证真实IPv6 UDP/KCP媒体直连持续超过6分钟，TCP中继媒体连接消失。H265被控端编码采样42–58FPS；未测量控制端显示FPS、最终延迟、音频或IPv4UDP。继续使用便携启动器才能应用该客户端修复，原官方安装保持可回退；包和证据见docs/2026-12-01-udp-p2p-design.md，不等于已发布ATB新版。
 
@@ -24,7 +24,9 @@ RustDesk 1.5.3 官方源码 `src/common.rs` 的 `test_nat_type_` 从 ID 服务�
 
 适配仅通过通用 `atbDesktop.invokeModule('rustdesk', action, options)` 提供 `status`、`open`、`connect`。核心负责受信窗口、主 frame 与来源校验。0.9.0 完整版优先使用内嵌、每次启动核对 SHA256 的 ATB 1.5.3-atb.p2p1 / launcher2 EXE；启动器在当前用户 LocalAppData 展开并校验运行文件，恢复已有同版本窗口，拒绝覆盖无关的活动客户端。连接 ID 在启动器成功后单独传入校验后的客户端。便携版不会安装 Windows 服务。源码与独立发行见本仓库 `ATB_Rustdesk` 分支及 `rustdesk-v1.5.3-atb.p2p1-launcher2` 标签。
 
-没有内嵌客户端时，适配只查找系统 Program Files、Program Files (x86) 或 LOCALAPPDATA 下固定 RustDesk 安装路径，不接受网页指定的可执行文件路径。使用 `execFile`、`shell:false`，连接 ID 限制为 6–20 位数字（允许显示用空格），参数独立传入。模块关闭不终止由用户继续使用的官方客户端。
+源码模式没有客户端且未发现已安装版本时，desktop/prepare-client.cjs 下载 client-release.cjs 固定的 ATB 发行文件，直接下载失败后尝试 GitHub API 的同名发行资产；两次尝试各有90秒期限，采用固定SHA256、64MiB上限和临时文件校验后原子就位。缓存位于本模块 runtime/（不进Git），后续直接复用；失败可再次点击重试，模块关闭取消下载。状态查询不下载、不启动，客户端仅由用户点击后运行，不会阻塞DSH启动。
+
+没有内嵌客户端时，适配也查找系统 Program Files、Program Files (x86) 或 LOCALAPPDATA 下固定 RustDesk 安装路径，不接受网页指定的可执行文件路径。使用 `execFile`、`shell:false`，连接 ID 限制为 6–20 位数字（允许显示用空格），参数独立传入。模块关闭不终止由用户继续使用的官方客户端。
 
 使用已安装的官方客户端时，点击“打开客户端”和“连接设备”会先检查本机 Windows `RustDesk` 服务。已运行时直接打开窗口，不重启、不重新注册；停止或暂停时启动/恢复并等待运行，启动类型设为自动；服务缺失时调用已发现官方客户端的 `--install-service`（与官方“运行服务”相同），确认服务运行后再打开窗口。只有缺失时才执行注册，不能在活动服务上重复安装。进入模块/查询客户端状态不会启动服务。
 
@@ -69,7 +71,7 @@ Windows 权限不足时，仅固定的服务启动操作通过系统 UAC 请求�
 - 客户端配置：https://rustdesk.com/docs/en/self-host/client-configuration/
 - 客户端 NAT 检测源码：https://github.com/rustdesk/rustdesk/blob/1.5.3/src/common.rs#L693-L710
 - 客户端命令行配置导入：https://github.com/rustdesk/rustdesk/blob/1.5.3/src/core_main.rs#L480-L503
-- 官方客户端下载：https://github.com/HYJJJJ/ATB/releases/tag/rustdesk-v1.5.3-atb.p2p1-launcher2
+- ATB 客户端备用下载：https://github.com/HYJJJJ/ATB/releases/tag/rustdesk-v1.5.3-atb.p2p1-launcher2
 - RustDesk 服务端：https://github.com/rustdesk/rustdesk-server
 
-ATB 模块使用项目主许可证。RustDesk 客户端与服务端均为独立第三方项目，发行许可及源码以官方项目为准；本模块未复制或捆绑其可执行文件。
+ATB 模块使用项目主许可证。RustDesk 客户端与服务端的许可见各自项目；ATB 修订客户端的对应源码、修改和许可说明保存在本仓库 `ATB_Rustdesk` 分支及对应发行中。full 包携带客户端，源码模式首次使用时下载同一固定发行文件。

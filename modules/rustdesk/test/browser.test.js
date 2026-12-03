@@ -78,12 +78,13 @@ test('module page renders authenticated shared settings, exports configuration a
   const nativePage = await browser.newPage({ extraHTTPHeaders: { Cookie: `${SESSION_COOKIE}=browser-test` } });
   await nativePage.addInitScript(() => {
     window.atbDesktop = { isDesktop: true, invokeModule: async (_module, action) => {
-      if (action === 'status') return { installed: true };
+      if (action === 'status') return { installed: false, canPrepare: true, supported: true };
       return new Promise(resolve => { window.finishRustDeskLaunch = resolve; });
     } };
   });
   await nativePage.goto(url);
   await nativePage.waitForFunction(() => !document.getElementById('open-client').disabled);
+  assert.match(await nativePage.locator('#native-state').textContent(), /首次打开.*自动准备/);
   const openButton = nativePage.locator('#open-client'), originalLabel = await openButton.textContent();
   await openButton.click();
   assert.equal(await openButton.isDisabled(), true);
@@ -94,9 +95,10 @@ test('module page renders authenticated shared settings, exports configuration a
   assert.match(await nativePage.locator('#notice').textContent(), /未获授权/);
   assert.equal(await openButton.textContent(), originalLabel);
   await openButton.click();
-  await nativePage.evaluate(() => window.finishRustDeskLaunch({ launched: true, installed: true }));
+  await nativePage.evaluate(() => window.finishRustDeskLaunch({ launched: true, installed: true, portable: true, version: '1.5.3-atb.p2p1' }));
   await nativePage.waitForFunction(() => !document.getElementById('open-client').disabled);
   assert.match(await nativePage.locator('#notice').textContent(), /已启动 RustDesk/);
   assert.equal(await openButton.textContent(), originalLabel);
+  assert.match(await nativePage.locator('#native-state').textContent(), /ATB RustDesk 1.5.3-atb.p2p1/);
   assert.deepEqual(errors, []);
 });

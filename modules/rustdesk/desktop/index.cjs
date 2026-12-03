@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const childProcess = require('node:child_process');
 const { createHash } = require('node:crypto');
 const clientRelease = require('./client-release.cjs');
+const { ensureClient } = require('./prepare-client.cjs');
 const { ensureWindowsService } = require('./windows-service.cjs');
 
 function validateRemoteId(value) {
@@ -19,8 +20,9 @@ function clientCandidates(env = process.env) {
   }
   return [...new Set(candidates)];
 }
-function createDesktopModule() {
-  let closed = false, servicePreparation = null;
+function createDesktopModule({ prepareClient = ensureClient } = {}) {
+  let closed = false, servicePreparation = null, clientPreparation = null;
+  const preparationAbort = new AbortController();
   const bundle = path.join(__dirname, '../runtime', clientRelease.file);
   const findClient = () => process.platform !== 'win32' ? undefined : fs.existsSync(bundle) ? bundle : clientCandidates().find(candidate => fs.existsSync(candidate));
   const start = (executable, args, wait = false) => new Promise((resolve, reject) => {
@@ -34,10 +36,16 @@ function createDesktopModule() {
   });
   async function launch(args) {
     if (closed) throw Error('RustDesk 模块已关闭');
-    const executable = findClient();
-    if (!executable) return { launched: false, installed: false, error: '未找到已安装的 Windows RustDesk 客户端，请通过官方下载页安装。' };
+    let executable = findClient();
+    if (!executable && process.platform === 'win32' && process.arch === 'x64') {
+      if (!clientPreparation) clientPreparation = prepareClient(bundle, { signal: preparationAbort.signal }).finally(() => { clientPreparation = null; });
+      await clientPreparation;
+      if (closed) throw Error('RustDesk 模块已关闭');
+      executable = findClient();
+    }
+    if (!executable) return { launched: false, installed: false, error: '当前系统不支持 ATB RustDesk Windows x64 客户端。' };
     if (executable === bundle) {
-      if (createHash('sha256').update(fs.readFileSync(bundle)).digest('hex') !== clientRelease.sha256) throw Error('ATB RustDesk 文件校验失败，请重新下载完整版');
+      if (createHash('sha256').update(fs.readFileSync(bundle)).digest('hex') !== clientRelease.sha256) throw Error('ATB RustDesk 文件校验失败，请重新获取 ATB 客户端');
       // The verified launcher restores a running copy and validates its native
       // files. It never overwrites or stops an unrelated installed client.
       await start(bundle, [], true);
@@ -60,11 +68,11 @@ function createDesktopModule() {
   }
   return {
     handlers: {
-      async status() { const client = findClient(); return { supported: process.platform === 'win32', installed: Boolean(client), portable: client === bundle, version: client === bundle ? clientRelease.version : null, configurationMethod: 'manual' }; },
+      async status() { const client = findClient(); return { supported: process.platform === 'win32', canPrepare: process.platform === 'win32' && process.arch === 'x64', installed: Boolean(client), portable: client === bundle, version: client === bundle ? clientRelease.version : null, configurationMethod: 'manual' }; },
       async open() { return launch([]); },
       async connect(_owner, options = {}) { const id = validateRemoteId(options.id); return launch(['--connect', id]); }
     },
-    close() { closed = true; }
+    close() { closed = true; preparationAbort.abort(); }
   };
 }
 module.exports = { createDesktopModule, validateRemoteId, clientCandidates };

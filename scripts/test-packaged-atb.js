@@ -169,11 +169,13 @@ for (const variant of ['full', 'core']) {
       const frame=page.frameLocator('#native-frame');
       // A fresh official profile opens its onboarding and optional settings
       // before the ATB workspace. Follow the actual first-user workflow.
+      // Account onboarding may open its dismissible sign-in dialog after
+      // Continue resolves. Handle it during actionability checks as well.
+      const closeSettings=frame.getByRole('dialog').getByRole('button',{name:/^(关闭|Close)$/});
+      await page.addLocatorHandler(closeSettings,async button=>{await button.click();});
       const continueButton=frame.getByRole('button',{name:/^(继续|Continue)$/});
       await Promise.race([continueButton.waitFor({timeout:90000}),frame.locator('.planet-surface').waitFor({timeout:90000})]);
       if(await continueButton.isVisible())await continueButton.click();
-      const closeSettings=frame.getByRole('dialog').getByRole('button',{name:/^(关闭|Close)$/});
-      if(await closeSettings.isVisible())await closeSettings.click();
       const workspaceEntry=frame.getByText('ATB',{exact:true});
       if(await workspaceEntry.isVisible())await workspaceEntry.click();
       await frame.locator('.planet-surface').waitFor({timeout:90000});

@@ -12,7 +12,9 @@
 
 `GET /api/rustdesk/config`、`GET /api/rustdesk/status`、`GET /api/rustdesk/export` 复用平台会话。`POST /api/rustdesk/config` 额外要求管理员、相同来源、JSON，验证整数端口与 Ed25519 公钥，并拒绝其他字段。公开资源完全由 manifest 白名单提供；本模块不提供文件浏览、任意下载路径或执行命令接口。
 
-导出的 JSON 是公开配置备忘，并非官方客户端原生导入格式。两端需在官方客户端设置 ID 服务器、中继服务器和 Key。SSH 密码及私钥不进入模块；永久访问密码只在官方客户端的安全设置中管理。
+三项连接字段齐全时，「复制全部字段」生成 RustDesk「导入服务器配置」支持的 JSON，导入后 API 服务器字段留空。单项「复制」提供字段原值。下载的公开配置 JSON 用于留存。两端需在 RustDesk 中配置 ID 服务器、中继服务器和 Key。SSH 密码及私钥不进入模块。永久访问密码在 RustDesk 的安全设置中管理。
+
+在登录 Windows 桌面版后，如果 ATB 共享配置未填齐，独立模块页和嵌入 DSH 的远控页都会显示当前 Windows 用户的 RustDesk 配置，并标出来源。ATB 只读本机 ID 服务器、中继服务器、公钥和接收远控开关。共享编辑、JSON 下载与健康检查使用平台共享配置。
 
 ## NAT 与健康检查限制
 
@@ -22,9 +24,13 @@ RustDesk 1.5.3 官方源码 `src/common.rs` 的 `test_nat_type_` 从 ID 服务�
 
 ## Windows 桌面
 
-适配仅通过通用 `atbDesktop.invokeModule('rustdesk', action, options)` 提供 `status`、`open`、`connect`。核心负责受信窗口、主 frame 与来源校验。0.9.0 完整版优先使用内嵌、每次启动核对 SHA256 的 ATB 1.5.3-atb.p2p1 / launcher2 EXE；启动器在当前用户 LocalAppData 展开并校验运行文件，恢复已有同版本窗口，拒绝覆盖无关的活动客户端。连接 ID 在启动器成功后单独传入校验后的客户端。便携版不会安装 Windows 服务。源码与独立发行见本仓库 `ATB_Rustdesk` 分支及 `rustdesk-v1.5.3-atb.p2p1-launcher2` 标签。
+适配通过 `atbDesktop.invokeModule('rustdesk', action, options)` 提供 `status`、`open`、`connect`。核心负责受信窗口、主 frame 与来源校验。内置 1.5.3-atb.p2p1 / launcher3 EXE 在当前用户 LocalAppData 展开并校验运行文件，恢复已有同路径窗口。冷启动走 RustDesk 原生流程，有需要时会启动用户态后台组件。并发的「打开客户端」和「连接设备」共用一次启动，连接命令在主窗口打开后交给客户端。ID 注册和设备在线状态由 RustDesk 客户端显示。
 
-只有内置文件丢失且未发现已安装版本时，desktop/prepare-client.cjs 才下载 client-release.cjs 固定的 ATB 发行文件恢复到 runtime/，直接下载失败后尝试 GitHub API 的同名发行资产；两次尝试各有90秒期限，采用固定SHA256、64MiB上限和临时文件校验后原子就位。该目录仅允许固定EXE进入Git，临时文件不上传。失败可再次点击重试，模块关闭取消下载。状态查询不下载、不启动，客户端仅由用户点击后运行，不会阻塞DSH启动。
+ATB 的「打开客户端」优先恢复当前桌面已有的 RustDesk 主窗口，适用于托盘隐藏、最小化或从其他路径运行的客户端。仅在找不到主窗口时进入启动流程。
+
+点击「打开 RustDesk 客户端」时，ATB 会检查本机的接收远控状态。若已停止，ATB 会通过客户端的「启动服务」操作开启接收，读取状态确认后显示结果。冷启动和恢复已有窗口都适用。「就绪」由 RustDesk 在注册网络后显示。自动开启失败时，仍可在 RustDesk 底部点击「启动服务」。
+
+只有内置文件丢失且未发现已安装版本时，desktop/prepare-client.cjs 才下载 client-release.cjs 固定的 ATB 发行文件恢复到 runtime/。当前公开下载是 launcher2，内置 launcher3 的冷启动修复随 ATB 源码和完整包交付。构建完整包需要源码附带的 launcher3 文件。直接下载失败后尝试 GitHub API 的同名发行资产；两次尝试各有 90 秒期限，采用固定的 SHA256、64 MiB 上限和临时文件校验后原子就位。失败可再次点击重试，模块关闭取消下载。状态查询不下载或启动客户端。
 
 没有内嵌客户端时，适配也查找系统 Program Files、Program Files (x86) 或 LOCALAPPDATA 下固定 RustDesk 安装路径，不接受网页指定的可执行文件路径。使用 `execFile`、`shell:false`，连接 ID 限制为 6–20 位数字（允许显示用空格），参数独立传入。模块关闭不终止由用户继续使用的官方客户端。
 

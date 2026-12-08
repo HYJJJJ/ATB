@@ -12,9 +12,10 @@ async function fixture(t){const root=await mkdtemp(path.join(tmpdir(),'atb clien
 
 test('source client preparation downloads pinned bytes atomically and reuses verified cache',async t=>{
  const {destination,root}=await fixture(t);let requests=0;
+ const bundledRelease={...release,sha256:createHash('sha256').update('local bundled build').digest('hex'),downloadSha256:release.sha256};
  const fetch=async(url,options)=>{requests++;assert.equal(url,release.url);assert.ok(options.signal);return new Response(content);};
- await load().ensureClient(destination,{fetch,release});assert.deepEqual(await readFile(destination),content);
- await load().ensureClient(destination,{fetch,release});assert.equal(requests,1);assert.deepEqual(await readdir(root),['ATB-RustDesk.exe']);
+ await load().ensureClient(destination,{fetch,release:bundledRelease});assert.deepEqual(await readFile(destination),content);
+ await load().ensureClient(destination,{fetch,release:bundledRelease});assert.equal(requests,1);assert.deepEqual(await readdir(root),['ATB-RustDesk.exe']);
 });
 test('release website failure falls back to the same pinned GitHub API asset',async t=>{
  const {destination}=await fixture(t),urls=[];

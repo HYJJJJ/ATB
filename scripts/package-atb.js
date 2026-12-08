@@ -150,21 +150,15 @@ export async function stageVariant(variant, { stageRoot = path.join(root, 'test-
       }
       if (id === 'rustdesk') {
         const client = require('../modules/rustdesk/desktop/client-release.cjs');
-        let cache = path.join(source, 'runtime', client.file),bundled=true;
-        try { await access(cache); }
-        catch(error){if(error.code!=='ENOENT')throw error;bundled=false;cache=path.join(root,'test-results/atb/downloads',client.asset);}
-        await mkdir(path.dirname(cache), { recursive: true });
-        let valid = false;
-        try { valid = await sha256(cache) === client.sha256; } catch (error) { if (error.code !== 'ENOENT') throw error; }
-        if(bundled&&!valid)throw Error('Bundled RustDesk release checksum mismatch');
-        if (!valid) {
-          const response = await fetch(client.url, { signal: AbortSignal.timeout(180000) });
-          if (!response.ok) throw Error('RustDesk release download failed: ' + response.status);
-          await writeFile(cache, Buffer.from(await response.arrayBuffer()));
+        const bundledClient = path.join(source, 'runtime', client.file);
+        try {
+          if (await sha256(bundledClient) !== client.sha256) throw Error('Bundled RustDesk release checksum mismatch');
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+          throw Error('Bundled RustDesk client missing. Restore modules/rustdesk/runtime/' + client.file + ' from the source checkout.');
         }
-        if (await sha256(cache) !== client.sha256) throw Error('RustDesk release checksum mismatch');
         await mkdir(path.join(target, 'runtime'));
-        await copyFile(cache, path.join(target, 'runtime', client.file));
+        await copyFile(bundledClient, path.join(target, 'runtime', client.file));
       }
       moduleIds.push(id);
     }

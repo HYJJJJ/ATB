@@ -8,3 +8,28 @@ header,.desktop header{height:56px;background:var(--bg);padding-left:max(28px,ca
 @media(max-width:1000px){main{padding:24px 28px}.hero{padding:24px}.card{padding:21px}}
 @media(max-width:740px){header,.desktop header{height:56px;padding-left:18px}.brand,.desktop .brand{font-size:17px;gap:8px}.brand small{font-size:8px;letter-spacing:1px}.back{font-size:11px}main{padding:20px 18px}.hero{padding:23px;min-height:0}.hero p{font-size:13px}.hero .fine{font-size:11px}.card{padding:20px}.layout{margin-top:17px}.desktop .brand small{display:none}.desktop .back{font-size:11px;max-width:none}.health-checks strong{font-size:11px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+.config-field > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.config-field .copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 56px;
+  white-space: nowrap;
+  writing-mode: horizontal-tb;
+}
+.manual-copy { margin-top: 12px; }
+.manual-copy label { display: block; color: var(--muted); font-size: 12px; }
+.manual-copy textarea {
+  width: 100%;
+  margin-top: 5px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #101722;
+  color: var(--text);
+  font: 12px/1.6 ui-monospace, Consolas, monospace;
+}

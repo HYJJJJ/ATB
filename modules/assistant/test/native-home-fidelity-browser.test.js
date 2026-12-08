@@ -20,6 +20,17 @@ test('native planet home matches original available canvas and preserves motion 
     browser=await chromium.launch({args:['--explicitly-allowed-ports='+server.secure.address().port]});
     const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1500,height:960},reducedMotion:'reduce'});
     await context.addCookies([{name:SESSION_COOKIE,value:login.token,domain:'127.0.0.1',path:'/',secure:true,httpOnly:true,sameSite:'Strict'}]);
+    await context.addInitScript(()=>{
+      if(window!==window.top||location.pathname!=='/modules/assistant/native.html')return;
+      let incomingStopped=true;
+      window.atbDesktop={hasModule:module=>module==='rustdesk',async invokeModule(_module,action,options){
+        if(action==='status')return {installed:true,portable:true,version:'fixture'};
+        if(action==='localConfiguration')return {idServer:'rd.example:21116',relayServer:'relay.example:21117',publicKey:'A'.repeat(43)+'=',incomingStopped};
+        if(action==='copyConfiguration'){window.copiedRustDesk=options.text;return true;}
+        if(action==='open'){incomingStopped=false;return {launched:true,installed:true,reopened:true,incomingEnabled:true};}
+        throw Error('Unexpected RustDesk action');
+      }};
+    });
     const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
     await page.goto(origin+'/modules/assistant/native.html');
     const frame=page.frameLocator('#native-frame');
@@ -65,6 +76,23 @@ test('native planet home matches original available canvas and preserves motion 
     assert.equal(await home.locator('.orbit-node[aria-pressed=true]').getAttribute('aria-label'),selected,'return preserves selection');
     await home.getByRole('button',{name:'选择RustDesk 远程桌面',exact:true}).dblclick();
     const remote=frame.locator('.atb-rustdesk');await remote.locator('.hero').waitFor();
+    await remote.getByText('本机 RustDesk 配置',{exact:true}).waitFor();
+    await remote.getByText('本机接收远控已停止',{exact:false}).waitFor();
+    await page.setViewportSize({width:650,height:900});
+    const copyRelay=remote.getByRole('button',{name:'复制中继服务器',exact:true});
+    assert.ok(await copyRelay.evaluate(button=>{
+      const range=document.createRange();range.selectNodeContents(button);
+      return range.getClientRects().length===1&&button.getBoundingClientRect().width>=56;
+    }));
+    await copyRelay.click();
+    await page.waitForFunction(()=>window.copiedRustDesk==='relay.example:21117');
+    await remote.getByRole('button',{name:'复制全部字段',exact:true}).click();
+    const expected={host:'rd.example:21116',relay:'relay.example:21117',api:'',key:'A'.repeat(43)+'='};
+    await page.waitForFunction(copy=>window.copiedRustDesk===copy,JSON.stringify(expected));
+    await remote.getByRole('button',{name:'打开 RustDesk 客户端 ↗',exact:true}).click();
+    await remote.getByText('已打开 RustDesk 窗口，接收远控已开启',{exact:true}).waitFor();
+    await remote.getByText('本机接收远控已停止',{exact:false}).waitFor({state:'hidden'});
+    await page.setViewportSize({width:1500,height:960});
     await remote.getByText('管理 RustDesk 公网端口与公钥',{exact:true}).click();
     // The hero/form shell renders before the async configuration arrives.
     // Wait for the saved defaults before editing, otherwise its initial load

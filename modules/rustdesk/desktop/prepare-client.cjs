@@ -15,9 +15,11 @@ function desktopFetch(url, options) {
 
 async function ensureClient(destination, { fetch: request = desktopFetch, release = clientRelease, signal } = {}) {
   signal?.throwIfAborted();
+  const downloadSha256 = release.downloadSha256 ?? release.sha256;
   try {
     const bytes = await fs.readFile(destination);
-    if (createHash('sha256').update(bytes).digest('hex') !== release.sha256) throw Error('ATB RustDesk 文件校验失败，请移除损坏的客户端缓存后重试');
+    const checksum = createHash('sha256').update(bytes).digest('hex');
+    if (checksum !== release.sha256 && checksum !== downloadSha256) throw Error('ATB RustDesk 文件校验失败，请移除损坏的客户端缓存后重试');
     return destination;
   } catch (error) { if (error.code !== 'ENOENT') throw error; }
   await fs.mkdir(path.dirname(destination), { recursive: true });
@@ -46,7 +48,7 @@ async function ensureClient(destination, { fetch: request = desktopFetch, releas
         hash.update(chunk); done(null, chunk);
       } });
       await pipeline(Readable.fromWeb(response.body), check, createWriteStream(partial, { flags: 'wx' }), { signal: downloadSignal });
-      if (hash.digest('hex') !== release.sha256) throw Error('ATB RustDesk 下载文件校验失败');
+      if (hash.digest('hex') !== downloadSha256) throw Error('ATB RustDesk 下载文件校验失败');
       signal?.throwIfAborted();
       await fs.rename(partial, destination);
       return destination;

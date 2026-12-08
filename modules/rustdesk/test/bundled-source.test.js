@@ -26,7 +26,7 @@ test('normal source launch selects the actual bundled client without downloads o
     queueMicrotask(()=>{child.emit('spawn');callback(null,'','');});return child;
   });
   const {createDesktopModule}=require('../desktop/index.cjs');
-  const instance=createDesktopModule({prepareClient:()=>{throw Error('offline launch must not download');}});
+  const instance=createDesktopModule({restoreWindow:async()=>false,prepareClient:()=>{throw Error('offline launch must not download');}});
   t.after(()=>instance.close());
   assert.equal((await instance.handlers.status()).portable,true);
   const result=await instance.handlers.open();assert.equal(result.launched,true);assert.equal(result.version,release.version);

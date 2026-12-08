@@ -16,7 +16,7 @@
   <header class="atb-module-header atb-shell-header"><a class="brand" href="/platform"><strong>ATB</strong><small>ALL THE BEST</small></a><span class="atb-module-name">RustDesk</span><a class="back atb-module-return" href="/platform"><span aria-hidden="true">←</span> 返回工作台</a></header>
   <main id="main" class="atb-scroll-region" tabindex="-1" aria-label="RustDesk 内容">
     <section class="hero">
-      <div><span class="eyebrow">REMOTE DESKTOP</span><h1>连接你的另一台设备<span>。</span></h1><p>通过自建 RustDesk 服务找到设备，并在 ATB RustDesk 客户端中安全地控制桌面。</p><div class="hero-actions"><button class="primary" id="open-client" disabled>打开 RustDesk 客户端 <span aria-hidden="true">↗</span></button><a class="secondary" href="https://github.com/HYJJJJ/ATB/releases/tag/rustdesk-v1.5.3-atb.p2p1-launcher2" target="_blank" rel="noopener noreferrer">备用下载 ATB 客户端</a></div><p class="fine" id="native-state">正在检查桌面启动能力…</p></div>
+      <div><span class="eyebrow">REMOTE DESKTOP</span><h1>连接你的另一台设备<span>。</span></h1><p>通过自建 RustDesk 服务找到设备，并在 ATB RustDesk 客户端中安全地控制桌面。</p><div class="hero-actions"><button class="primary" id="open-client" disabled>打开 RustDesk 客户端 <span aria-hidden="true">↗</span></button><a class="secondary" href="https://github.com/HYJJJJ/ATB/releases/tag/rustdesk-v1.5.3-atb.p2p1-launcher2" target="_blank" rel="noopener noreferrer">备用下载 ATB 客户端</a></div><p class="fine" id="native-state">正在检查桌面启动能力…</p><p class="fine" id="incoming-state" hidden>本机接收远控已停止。点击「打开 RustDesk 客户端」会重新开启接收远控。</p></div>
       <div class="connection-art" aria-hidden="true"><div class="screen">▰<i></i></div><span class="connection-line">········</span><div class="screen small-screen">▰<i></i></div></div>
     </section>
     <div id="login-state" class="banner" role="status" hidden>请先<a href="/platform">登录 ATB 平台</a>，再查看服务器配置。</div>
@@ -26,8 +26,11 @@
         <div class="config-field"><label for="id-server">ID 服务器</label><div><input id="id-server" readonly placeholder="尚未配置"><button class="copy" data-copy="id-server" aria-label="复制 ID 服务器" disabled>复制</button></div></div>
         <div class="config-field"><label for="relay-server">中继服务器</label><div><input id="relay-server" readonly placeholder="尚未配置"><button class="copy" data-copy="relay-server" aria-label="复制中继服务器" disabled>复制</button></div></div>
         <div class="config-field"><label for="public-key">Key · 服务器公钥</label><div><input id="public-key" readonly placeholder="尚未配置"><button class="copy" data-copy="public-key" aria-label="复制服务器公钥" disabled>复制</button></div><p class="fine">这里是用于验证服务器身份的公钥。访问密码在被控设备的 RustDesk 客户端中设置。</p></div>
-        <div class="config-actions"><button id="copy-all" class="secondary" disabled>复制全部字段</button><a id="export-config" class="text-link" href="/api/rustdesk/export" download hidden>导出公开配置 ↓</a></div>
-        <p class="fine">服务器地址统一由 <a href="/platform#settings">ATB 平台设置</a>维护。导出的 JSON 是连接备忘，需手动填写到官方客户端。</p>
+        <div class="config-actions"><button id="copy-all" class="secondary" disabled>复制全部字段</button><a id="export-config" class="text-link" href="/api/rustdesk/export" download="rustdesk-public-config.json" hidden>导出公开配置 ↓</a></div>
+        <div class="manual-copy" id="manual-copy" hidden><label for="copy-text">按 Ctrl+C 复制所选配置</label><textarea id="copy-text" readonly rows="3"></textarea></div>
+        <p class="fine" id="import-help" hidden>复制全部字段后，在 RustDesk 的「设置 → 网络 → ID/中继服务器」中点击「导入服务器配置」。导入会将 API 服务器留空，使用自定义 API 服务器时可逐项复制。</p>
+        <p class="fine" id="config-source" hidden></p>
+        <p class="fine">可在 <a href="/platform#settings">ATB 平台设置</a>维护共享服务器地址。下载的公开配置 JSON 用于留存。</p>
         <details class="edit-settings"><summary>管理 RustDesk 公网端口与公钥</summary><form id="settings-form"><p class="fine">填写服务器面板实际映射的公网端口。修改这里只保存客户端连接配置；不会修改防火墙或重启服务器服务。</p><div class="port-grid"><label>ID 服务端口<input id="setting-id-port" type="number" min="1" max="65535" required></label><label>中继服务端口<input id="setting-relay-port" type="number" min="1" max="65535" required></label><label>NAT 检测端口<input id="setting-nat-port" type="number" min="1" max="65535" required></label></div><label>服务器公钥<input id="setting-key" autocomplete="off" required maxlength="80"></label><button class="secondary" id="save-settings" type="submit">保存连接配置</button><p class="fine" id="settings-result" role="status"></p></form></details>
         <div class="warning" id="nat-warning" hidden><strong>NAT 检测端口与客户端预期不一致</strong><p id="nat-message"></p><p>该差异会影响 NAT 检测，不代表远控不可用。可以先用当前 ID 与中继配置实测远控；若需恢复 NAT 检测，再调整服务器面板中的公网映射。当前页面尚未验证真实远控成功。</p></div>
       </section>

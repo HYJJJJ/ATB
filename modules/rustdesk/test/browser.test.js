@@ -54,6 +54,14 @@ test('module page renders authenticated shared settings, exports configuration a
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  const copyButton = page.getByRole('button', { name: '复制 ID 服务器', exact: true });
+  const copyLayout = await copyButton.evaluate(button => {
+    const range = document.createRange();
+    range.selectNodeContents(button);
+    return { lines: range.getClientRects().length, width: button.getBoundingClientRect().width };
+  });
+  assert.equal(copyLayout.lines, 1);
+  assert.ok(copyLayout.width >= 56);
   await page.screenshot({ path: 'test-results/atb/rustdesk-mobile.png', fullPage: true });
   await page.locator('.configuration .edit-settings summary').click();
   await page.locator('#setting-nat-port').fill(String(port - 1));
@@ -76,14 +84,58 @@ test('module page renders authenticated shared settings, exports configuration a
   const unauthenticated = await browser.newPage(); await unauthenticated.goto(url); await unauthenticated.locator('#login-state').waitFor({ state: 'visible' });
   assert.equal(await unauthenticated.locator('#id-server').inputValue(), '');
   const nativePage = await browser.newPage({ extraHTTPHeaders: { Cookie: `${SESSION_COOKIE}=browser-test` } });
+  settings = {};
   await nativePage.addInitScript(() => {
-    window.atbDesktop = { isDesktop: true, invokeModule: async (_module, action) => {
+    Object.defineProperty(navigator, 'clipboard', { value: {
+      async writeText(value) {
+        if (window.denyRustDeskClipboard) throw Error('clipboard denied');
+        window.copiedRustDesk = value;
+      }
+    } });
+    window.incomingRustDeskStopped = true;
+    window.atbDesktop = { isDesktop: true, invokeModule: async (_module, action, options) => {
       if (action === 'status') return { installed: false, canPrepare: true, supported: true };
+      if (action === 'localConfiguration') return {
+        idServer: 'rd.example:21116', relayServer: 'relay.example:21117',
+        publicKey: 'A'.repeat(43) + '=', incomingStopped: window.incomingRustDeskStopped,
+      };
+      if (action === 'copyConfiguration') {
+        if (window.denyNativeRustDeskClipboard) return false;
+        window.copiedNativeRustDesk = options.text;
+        return true;
+      }
       return new Promise(resolve => { window.finishRustDeskLaunch = resolve; });
     } };
   });
   await nativePage.goto(url);
   await nativePage.waitForFunction(() => !document.getElementById('open-client').disabled);
+  await nativePage.getByText('本机 RustDesk 配置', { exact: true }).waitFor();
+  assert.equal(await nativePage.locator('#id-server').inputValue(), 'rd.example:21116');
+  assert.equal(await nativePage.locator('#incoming-state').isVisible(), true);
+  assert.equal(await nativePage.locator('#setting-id-port').inputValue(), '');
+  const expectedCopy = JSON.stringify({ host: 'rd.example:21116', relay: 'relay.example:21117', api: '', key: 'A'.repeat(43) + '=' });
+  await nativePage.locator('#copy-all').click();
+  await nativePage.waitForFunction(copy => window.copiedRustDesk === copy, expectedCopy);
+  await nativePage.getByRole('button', { name: '复制中继服务器', exact: true }).click();
+  assert.equal(await nativePage.evaluate(() => window.copiedRustDesk), 'relay.example:21117');
+  await nativePage.evaluate(() => {
+    window.denyRustDeskClipboard = true;
+    document.execCommand = () => false;
+  });
+  await nativePage.locator('#copy-all').click();
+  await nativePage.waitForFunction(copy => window.copiedNativeRustDesk === copy, expectedCopy);
+  assert.equal(await nativePage.locator('#manual-copy').isVisible(), false);
+  await nativePage.evaluate(() => { window.denyNativeRustDeskClipboard = true; });
+  await nativePage.locator('#copy-all').click();
+  await nativePage.locator('#manual-copy').waitFor();
+  assert.equal(await nativePage.locator('#copy-text').inputValue(), expectedCopy);
+  assert.equal(await nativePage.locator('#copy-text').evaluate(el => el.selectionEnd - el.selectionStart), expectedCopy.length);
+  await nativePage.evaluate(() => {
+    window.incomingRustDeskStopped = false;
+    window.dispatchEvent(new Event('focus'));
+  });
+  await nativePage.locator('#incoming-state').waitFor({ state: 'hidden' });
+  assert.equal(await nativePage.locator('#manual-copy').isVisible(), true);
   assert.match(await nativePage.locator('#native-state').textContent(), /首次打开.*自动准备/);
   const openButton = nativePage.locator('#open-client'), originalLabel = await openButton.textContent();
   await openButton.click();
@@ -99,6 +151,11 @@ test('module page renders authenticated shared settings, exports configuration a
   await nativePage.waitForFunction(() => !document.getElementById('open-client').disabled);
   assert.match(await nativePage.locator('#notice').textContent(), /已启动 RustDesk/);
   assert.equal(await openButton.textContent(), originalLabel);
+  assert.match(await nativePage.locator('#native-state').textContent(), /ATB RustDesk 1.5.3-atb.p2p1/);
+  await openButton.click();
+  await nativePage.evaluate(() => window.finishRustDeskLaunch({ launched: true, installed: true, reopened: true, incomingEnabled: true }));
+  await nativePage.waitForFunction(() => !document.getElementById('open-client').disabled);
+  assert.equal(await nativePage.locator('#notice').textContent(), '已打开 RustDesk 窗口，接收远控已开启');
   assert.match(await nativePage.locator('#native-state').textContent(), /ATB RustDesk 1.5.3-atb.p2p1/);
   assert.deepEqual(errors, []);
 });

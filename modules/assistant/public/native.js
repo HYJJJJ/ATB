@@ -160,8 +160,9 @@ async function virtualRequest(value,check){
     return window.atbDesktop.invokeModule('assistant','presence',{action:actions[body.action]});
   }
   if(value.path==='/api/assistant/native/rustdesk'){
-    if(!['status','open','connect'].includes(body.action)||!window.atbDesktop?.hasModule('rustdesk'))throw Error('请使用桌面版打开远控');
+    if(!['status','open','connect','localConfiguration','copyConfiguration'].includes(body.action)||!window.atbDesktop?.hasModule('rustdesk'))throw Error('请使用桌面版打开远控');
     if(body.action==='connect'&&(typeof body.id!=='string'||!/^\d[\d -]{4,30}$/.test(body.id)))throw Error('设备ID无效');
+    if(body.action==='copyConfiguration')return window.atbDesktop.invokeModule('rustdesk',body.action,{text:body.text});
     return window.atbDesktop.invokeModule('rustdesk',body.action,body.action==='connect'?{id:body.id}:{});
   }
   return api(value.path,value.body);

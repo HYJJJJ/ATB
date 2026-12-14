@@ -2,7 +2,7 @@
 
 本项目直接启动 DeepSeek Harness（DSH）桌面，ATB（All The Best）作为侧栏内嵌功能提供语音对话、桌面小助手、摄像头监控和远程控制。账户、API 设置和私人数据保存在本机；摄像头模块可以单独连接远程服务。
 
-**当前以源码更新为主：下载或拉取本仓库后，双击 `Start-ATB-Desktop.cmd`。默认打开 DSH，ATB 在 DSH 左侧；无需另外克隆 DSH 仓库。** 首次需要安装 Node.js 22+（含 npm）并联网，脚本会自动准备锁定依赖、Electron、插件市场和桌宠。已有安装包保留在 Releases，后续默认只更新源码。
+**ATB 从源码一键启动：克隆或下载本仓库后，双击 `Start-ATB-Desktop.cmd`。默认打开 DSH，ATB 在 DSH 左侧；无需另外克隆 DSH 仓库。** 首次需要安装 Node.js 22+（含 npm）并联网，脚本会自动准备锁定依赖、Electron、插件市场和桌宠。后续 Releases 提供独立的 RustDesk UDP-only Windows x64 和 Linux x86_64 客户端。
 
 ## 主要功能
 
@@ -60,14 +60,9 @@ Windows x64 先安装 Node.js 22+（含 npm）。克隆整个本仓库，或下�
 
 Electron 下载默认使用 npmmirror，失败后自动尝试官方 GitHub，每次最多等待 5 分钟；两种来源都按 Electron npm 包内置的 SHA256 校验。已设置 `ELECTRON_MIRROR` 或相关 Electron 下载配置时保留你的设置并重试一次。失败后重新双击可接着准备，无需删除已安装依赖。`npm warn deprecated` 是依赖弃用提示，不代表安装失败；以最后的错误和启动结果为准。
 
-使用 Git 更新时，先从系统托盘选择“退出 ATB”（直接关闭窗口只会隐藏），然后：
+Git 克隆版每次启动桌面前会检查当前分支配置的上游。工作区干净且能快进时，脚本会自动更新源码，再用新版启动脚本准备依赖和打开 ATB。遇到本地改动、分支分叉或远端不可用时，会显示原因并继续启动现有版本。重新启动前请先从系统托盘选择“退出 ATB”，直接关闭窗口只会隐藏。
 
-```powershell
-git pull --ff-only
-.\Start-ATB-Desktop.cmd
-```
-
-Git 会同步源码和启动脚本，DSH 依赖由启动脚本按锁文件下载。`main` 可能比历史 Release 更新，以当前源码为准；不需要等待新的 EXE。ZIP 用户将新版源码解压到新目录时，应设置同一个 `ATB_DATA_DIR` 才能复用原账户和数据；不要删除原数据目录。
+ZIP 解压版直接启动本地源码。将新版 ZIP 解压到新目录时，应设置同一个 `ATB_DATA_DIR` 以复用原账户和数据。
 
 RustDesk 客户端已随仓库放在 `modules/rustdesk/runtime/ATB-RustDesk.exe`，点击模块内“打开客户端”即可校验并启动 ATB 修订版，无需另装官方版，也无需首次在线下载客户端。只有该文件被删除且没有其他已安装客户端时，才尝试下载恢复。
 

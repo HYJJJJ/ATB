@@ -241,7 +241,8 @@ test('full build prefers the checksum-verified ATB launcher and connects only af
   const release=require('../desktop/client-release.cjs');
   const entry=fileURLToPath(new URL('../desktop/index.cjs',import.meta.url)),localRequire=createRequire(entry);
   const source=fs.readFileSync(entry,'utf8'),fixtureModule={exports:{}};
-  runInNewContext(source,{require:name=>name==='node:crypto'?{createHash:()=>({update:()=>({digest:()=>release.sha256})})}:localRequire(name),module:fixtureModule,__dirname:path.dirname(entry),process,AbortController});
+  let checksum = release.sha256;
+  runInNewContext(source,{require:name=>name==='node:crypto'?{createHash:()=>({update:()=>({digest:()=>checksum})})}:localRequire(name),module:fixtureModule,__dirname:path.dirname(entry),process,AbortController});
   const bundledFactory=fixtureModule.exports.createDesktopModule;
   const bundle=path.resolve('modules/rustdesk/runtime',release.file),calls=[];
   let finishLauncher;
@@ -270,11 +271,20 @@ test('full build prefers the checksum-verified ATB launcher and connects only af
   const retry = instance.handlers.connect(null, { id: '123456789' });
   assert.equal(calls.length, 1, 'Connection dispatch waits for the launcher');
   finishLauncher(null);
-  assert.equal((await retry).version, release.version);
+  assert.equal((await retry).version, release.bundledVersion);
   assert.equal(calls[0].file,bundle);assert.equal(calls[0].args.length,0);
-  assert.equal(calls[1].file,path.join(process.env.LOCALAPPDATA,'ATB/RustDesk',release.version,'client/rustdesk.exe'));
+  assert.equal(calls[1].file,path.join(process.env.LOCALAPPDATA,'ATB/RustDesk',release.bundledVersion,'client/rustdesk.exe'));
   assert.deepEqual(Array.from(calls[1].args),['--connect','123456789']);
-  assert.ok(calls.every(call=>!call.file.endsWith('powershell.exe')),'portable launcher never installs a service');instance.close();
+  assert.ok(calls.every(call=>!call.file.endsWith('powershell.exe')),'portable launcher never installs a service');
+
+  checksum = release.downloadSha256;
+  calls.length = 0;
+  assert.equal((await instance.handlers.status()).version, release.version);
+  const fallback = instance.handlers.connect(null, { id: '123456789' });
+  finishLauncher(null);
+  assert.equal((await fallback).version, release.version);
+  assert.equal(calls[1].file, path.join(process.env.LOCALAPPDATA, 'ATB/RustDesk', release.version, 'client/rustdesk.exe'));
+  instance.close();
 });
 
 test('a damaged bundled client is rejected without falling back or launching a process',async t=>{

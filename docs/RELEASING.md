@@ -1,23 +1,18 @@
-# 发布 ATB
+# 发布 RustDesk
 
-2026-12-03起，用户要求更新仓库时，默认只提交和推送源码及一键启动脚本；不自动生成安装包、打标签或创建 Release。日常改动仍只在本地实现和验证，不自动 push；本文件下面的完整打包流程仅在用户另外明确要求安装包或正式发行时执行。旧版 Release 保留，不因 main 的源码更新而覆盖。
+ATB 通过 Git 仓库交付。克隆仓库后运行 `Start-ATB-Desktop.cmd`，脚本会检查当前分支的上游、更新源码并准备锁定依赖和 Electron。日常源码推送与 RustDesk 发行为两项操作。
 
-Start-ATB.cmd / Start-ATB-Desktop.cmd / Start-ATB-Native.cmd / npm run desktop 使用 scripts/start-desktop.cjs 自动准备当前锁定依赖和 Electron，再进入 desktop/native-launch.cjs，默认打开 DSH，ATB 内嵌在侧栏。Windows 首次需 Node22+、npm 和联网；锁文件变化会重新安装对应依赖，不回退到旧打包程序。只启动网页服务使用独立 Start-ATB-Service.cmd / npm start。源码交付需检查全新目录首次准备、重复启动与依赖更新，并验证真实原生界面；不以维护者已有 node_modules 作为新克隆可用的证据。
+手动运行 GitHub Actions 的 **RustDesk UDP-only release**，会从同一提交构建并发布两个独立资产：
 
-下面仅适用于明确要求的完整安装包发行。
+- `ATB-RustDesk-<客户端版本>-udp-only-Windows-x64.exe`。双击运行。
+- `ATB-RustDesk-<客户端版本>-udp-only-Linux-x64.deb`。在 x86_64、glibc 2.31 或更新的 Debian 系发行版上，用 `sudo apt install ./<文件名>.deb` 安装。
 
-每次发布必须同时包含新的源码提交、同版本源码 ZIP、Windows x64 full/core 两个便携程序及 SHA256SUMS。不发布只更改版本号却没有源码变化的版本。构建机需 Windows x64、Node22+，依赖按 package-lock.json 安装。
+发行说明列出两个包的 SHA-256、对应源代码和补丁。GitHub 自动提供标签的源码压缩包。工作流使用包含客户端版本和源提交的 `rustdesk-v<客户端版本>-udp-only-<短提交>` 标签，历史发行继续可用。
 
-1. 更新 package.json 与各模块版本，运行 npm ci 及 npm ci --prefix modules/assistant，再运行 node node_modules/electron/install.js 安装当前 Electron 运行时；下载并校验人物模型（npm run setup:model）。
-2. 运行 npm test、npm run check 和相关模块媒体回归；检查公开文件名单，无账户、CA、密钥或真实服务器资料后提交源码。将需要携带的个人数据留在受限 runtime 目录。
-3. 在干净 HEAD 构建 `node scripts/package-atb.js all --source-commit <完整HEAD>`。开发测试可用 --allow-uncommitted，但该产物不能通过正式发布检查。
-4. 运行 npm run test:packaged，实际启动 full/core，验证模块发现、登录、持久设置及原生模型释放。full 包含所有模块；core 不含任何模块和模型。
-5. 使用 git archive 从相同 HEAD 创建 `ATB-<版本>-source.zip`，放在版本构建目录。必须包含且只包含该提交的公开文件，可使用 `ATB-<版本>/` 前缀。
-6. 运行 npm run release:manifest 和 npm run release:check；校验正式产物的版本、源码提交、源文件、文件名单及摘要。检查通过后为该 HEAD 创建 v<版本> tag。
-7. 发布 Release，上传源码 ZIP、full.exe、core.exe、SHA256SUMS、release-manifest.json，核实远端 tag 指向与资产摘要。不得用正在运行的旧程序目录当构建输出。
+客户端使用 Actions variables 中设定的 `ATB_RUSTDESK_ID_SERVER`、`ATB_RUSTDESK_RELAY_SERVER` 和 `ATB_RUSTDESK_PUBLIC_KEY` 作为公开连接默认值。Windows 在首次运行时初始化配置文件，Linux 从核心中的默认值读取，已有设置优先。远控会话使用 IPv4 或 IPv6 UDP/KCP 直连，设备注册和连接协商仍可使用 TCP。
 
-GitHub Actions 的手动 release 工作流也执行上述构建和校验，只有仓库维护者可触发发布，默认令牌只在发布任务获得 contents:write。不含自动部署服务器步骤。公开库只授予所有者维护权限，公众可浏览和 fork。
+## 本地验证
 
-代码升级不会自动分发运行数据、证书或密钥。桌面暂未实现自动升级，更新需用户关闭旧程序再运行新包；摄像头旧URL和信令兼容本次模块化版本。云端部署另按私有SERVER档案操作并记录。
-
-0.9.1 full 固定包含 assistant/freecamera/hardware/rustdesk 四模块，内置 DSH 0.2.2-rc.5；hardware 无 desktop 处理器，不能将模块发现数量等同于桌面 IPC 数量。打包保存原生 session-ui 等 manifest、市场和桌宠初始化脚本；固定 RustDesk launcher2 下载及 SHA256 见模块 desktop/client-release.cjs。完整版首次原生启动需联网初始化独立插件目录，测试不得使用维护者私人 profile。
+1. 在 Windows 使用 Node.js、Python 和 NSIS，运行 `python modules/rustdesk/tools/package-windows-client.py <makensis.exe> <输出目录>`。启动生成的 EXE 并传入 `/CHECKONLY`，校验 95 项运行文件及 UDP-only 构建标志。
+2. 在 Ubuntu 20.04 x86_64 环境中准备工作流列出的依赖和 Rust 1.90.0。运行 `bash modules/rustdesk/tools/build-linux-client.sh <构建目录> <输出目录>`。脚本在固定的 RustDesk 核心上应用 `client-udp-only-1.5.3.patch.txt`，启用 `atb-udp-only`，并验证 Flutter 接口、运行时依赖及 glibc 兼容性。
+3. 从干净的源码提交运行 `node scripts/release-atb.js manifest --output <输出目录>` 与 `node scripts/release-atb.js check --output <输出目录>`。清单和校验文件用于发布验证，包摘要写入发行说明。

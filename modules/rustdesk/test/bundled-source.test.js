@@ -28,8 +28,9 @@ test('normal source launch selects the actual bundled client without downloads o
   const {createDesktopModule}=require('../desktop/index.cjs');
   const instance=createDesktopModule({restoreWindow:async()=>false,prepareClient:()=>{throw Error('offline launch must not download');}});
   t.after(()=>instance.close());
-  assert.equal((await instance.handlers.status()).portable,true);
-  const result=await instance.handlers.open();assert.equal(result.launched,true);assert.equal(result.version,release.version);
+  const status=await instance.handlers.status();
+  assert.equal(status.portable,true);assert.equal(status.version,release.bundledVersion);
+  const result=await instance.handlers.open();assert.equal(result.launched,true);assert.equal(result.version,release.bundledVersion);
   assert.equal(calls.length,1);assert.match(calls[0].file,/runtime[\\/]ATB-RustDesk\.exe$/);
   assert.equal(calls[0].options.shell,false);assert.deepEqual(calls[0].args,[]);
 });

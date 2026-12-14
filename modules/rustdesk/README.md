@@ -24,13 +24,13 @@ RustDesk 1.5.3 官方源码 `src/common.rs` 的 `test_nat_type_` 从 ID 服务�
 
 ## Windows 桌面
 
-适配通过 `atbDesktop.invokeModule('rustdesk', action, options)` 提供 `status`、`open`、`connect`。核心负责受信窗口、主 frame 与来源校验。内置 1.5.3-atb.p2p1 / launcher3 EXE 在当前用户 LocalAppData 展开并校验运行文件，恢复已有同路径窗口。冷启动走 RustDesk 原生流程，有需要时会启动用户态后台组件。并发的「打开客户端」和「连接设备」共用一次启动，连接命令在主窗口打开后交给客户端。ID 注册和设备在线状态由 RustDesk 客户端显示。
+适配通过 `atbDesktop.invokeModule('rustdesk', action, options)` 提供 `status`、`open`、`connect`。核心负责受信窗口、主 frame 与来源校验。内置 Windows 客户端 `1.5.3-atb.p2p1-udp-only` 使用 launcher3，在当前用户 LocalAppData 的独立目录展开并校验运行文件，读取现有用户配置。冷启动走 RustDesk 原生流程，有需要时会启动用户态后台组件。并发的「打开客户端」和「连接设备」共用一次启动，连接命令在主窗口打开后交给客户端。ID 注册和设备在线状态由 RustDesk 客户端显示。
 
 ATB 的「打开客户端」优先恢复当前桌面已有的 RustDesk 主窗口，适用于托盘隐藏、最小化或从其他路径运行的客户端。仅在找不到主窗口时进入启动流程。
 
 点击「打开 RustDesk 客户端」时，ATB 会检查本机的接收远控状态。若已停止，ATB 会通过客户端的「启动服务」操作开启接收，读取状态确认后显示结果。冷启动和恢复已有窗口都适用。「就绪」由 RustDesk 在注册网络后显示。自动开启失败时，仍可在 RustDesk 底部点击「启动服务」。
 
-只有内置文件丢失且未发现已安装版本时，desktop/prepare-client.cjs 才下载 client-release.cjs 固定的 ATB 发行文件恢复到 runtime/。当前公开下载是 launcher2，内置 launcher3 的冷启动修复随 ATB 源码和完整包交付。构建完整包需要源码附带的 launcher3 文件。直接下载失败后尝试 GitHub API 的同名发行资产；两次尝试各有 90 秒期限，采用固定的 SHA256、64 MiB 上限和临时文件校验后原子就位。失败可再次点击重试，模块关闭取消下载。状态查询不下载或启动客户端。
+只有内置文件丢失且未发现已安装版本时，desktop/prepare-client.cjs 才下载 client-release.cjs 固定的 ATB 发行文件恢复到 runtime/。公开备用下载仍提供支持 TCP 回退的 `1.5.3-atb.p2p1`（launcher2）。ATB 根据启动器的 SHA256 校验结果找到对应版本的展开目录。构建完整包需要源码附带的 UDP-only 文件。直接下载失败后尝试 GitHub API 的同名发行资产；两次尝试各有 90 秒期限，采用固定的 SHA256、64 MiB 上限和临时文件校验后原子就位。失败可再次点击重试，模块关闭取消下载。状态查询不下载或启动客户端。
 
 没有内嵌客户端时，适配也查找系统 Program Files、Program Files (x86) 或 LOCALAPPDATA 下固定 RustDesk 安装路径，不接受网页指定的可执行文件路径。使用 `execFile`、`shell:false`，连接 ID 限制为 6–20 位数字（允许显示用空格），参数独立传入。模块关闭不终止由用户继续使用的官方客户端。
 
@@ -70,7 +70,17 @@ Windows 权限不足时，仅固定的服务启动操作通过系统 UAC 请求�
 
 固定1.5.3源码的`deploy/client-p2p-preference-1.5.3.patch.txt`修复两层中继抢先取消UDP/IPv6的选择器；保留有限2.5秒等待及中继回退。附带`client-bridge-selinux-1.5.3.patch.txt`补官方生成桥遗漏的既有同步接口，`client-version-1.5.3.patch.txt`标记修改版`1.5.3-atb.p2p1`。隔离Windows release已构建，346导出一致、DLL功能开关和runner版本命令通过；原源码选择器19/19通过。完整两机公网P2P/媒体尚未验收，不能据此承诺速度提升。
 
+`deploy/client-udp-only-1.5.3.patch.txt` 以 ATB RustDesk 源码提交 `9bf4fe809e8b7dbee512edabdbf9fd0554ef4646` 为基线。Windows 构建使用 Cargo 功能 `flutter,hwcodec,vram,atb-udp-only`。通过设备 ID 发起会话时，尝试 IPv4 和 IPv6 的 UDP/KCP 直连，保留设备注册与连接协商所需的 TCP 信令。UDP 失败时直接报错，禁用 TCP 直连和中继回退。KCP 握手使用完整的连接超时，代理和强制中继设置会报告冲突。旧被控端可能仍根据自身 TCP NAT 分类跳过 IPv4 UDP。
+
+独立测试版 `exports/rustdesk/ATB-RustDesk-UDP-only-Windows-x64.exe` 已于 2026-12-11 实测通过 Windows 到 Windows 的 IPv4 UDP/KCP 直连。ATB 内置同一个 EXE。该构建还通过 3 项 TCP 打洞与中继拦截测试、2 项 UDP/KCP 回环测试、DLL 加载、346 个导出符号对比、版本查询及 95 个运行文件的独立展开校验。
+
 本机exports下有独立便携测试包，未包含于平台发行版或更改安装程序。`deploy/Start-P2P-Test.ps1`与便携包manifest配套，验证文件/新进程DLL，遇现有窗口拒绝而不强杀；`-CheckOnly`仅校验。`deploy/Inspect-P2P.ps1`读取选定客户端目录的摘要和当前用户脱敏日志，支持Windows PowerShell5.1。具体版本/来源/验证/待办见`docs/2026-12-01-udp-p2p-design.md`。
+
+## 独立客户端
+
+正式发行提供两个独立的 UDP-only 客户端，分别是 Windows x64 EXE 和 Linux x86_64 DEB。独立客户端的默认 ID 服务器、中继服务器和公钥使用发布时的连接配置。Linux 构建复用官方 1.5.3 的 Flutter 运行文件并编译启用 `atb-udp-only` 的 Rust 核心。ATB 桌面通过仓库根目录的一键脚本启动。
+
+Linux x86_64 DEB 以 glibc 2.31 为兼容基线。从下载目录运行 `sudo apt install ./ATB-RustDesk-1.5.3-atb.p2p1-udp-only-Linux-x64.deb`，随后在应用菜单打开 RustDesk。安装包可升级较早版本的官方或 ATB RustDesk DEB，并读取已有用户设置。打包与配置变量见 [发布 RustDesk](../../docs/RELEASING.md)。
 
 ## 官方参考
 

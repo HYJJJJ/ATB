@@ -134,7 +134,7 @@ async function launch(action, options, button) {
 $('open-client').addEventListener('click', () => launch('open', {}, $('open-client')));
 $('connect-form').addEventListener('submit', event => { event.preventDefault(); const id = $('remote-id').value; if (!/^[0-9 ]{6,30}$/.test(id) || !/^[0-9]{6,20}$/.test(id.replaceAll(' ', ''))) { notice('请输入 6 至 20 位数字的 RustDesk ID', true); return; } void launch('connect', { id }, $('connect-client')); });
 function renderClient(result) {
-  $('native-state').textContent = result.installed ? (result.portable ? `ATB RustDesk ${result.version} · 便携客户端` : '已找到 Windows RustDesk 客户端 · 打开时自动启动本机服务') : result.canPrepare ? '首次打开会自动准备 ATB RustDesk 客户端，无需另行安装' : '当前系统无法直接启动 Windows 客户端';
+  $('native-state').textContent = result.installed ? (result.portable ? `ATB RustDesk${result.version ? ` ${result.version}` : ''} · 便携客户端` : '已找到 Windows RustDesk 客户端 · 打开时自动启动本机服务') : result.canPrepare ? '首次打开会自动准备 ATB RustDesk 客户端，无需另行安装' : '当前系统无法直接启动 Windows 客户端';
   $('open-client').disabled = !(result.installed || result.canPrepare);
   $('connect-client').disabled = !(result.installed || result.canPrepare);
 }

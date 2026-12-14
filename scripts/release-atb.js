@@ -1,15 +1,19 @@
-import { readFile, writeFile, stat, mkdir, rm } from 'node:fs/promises';
-import { openSync, closeSync } from 'node:fs';
+import { readFile, writeFile, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { isDeepStrictEqual } from 'node:util';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { root, releaseDirectory, runtimePackage, sha256, fileList, assertRuntimePath, sourceMetadata, fullModuleIds } from './package-atb.js';
+import { root, releaseDirectory, runtimePackage, sha256, fileList, sourceMetadata } from './package-atb.js';
 
 const require = createRequire(import.meta.url);
 const bundledClientPath='modules/rustdesk/runtime/ATB-RustDesk.exe';
+const rustDeskRelease = require('../modules/rustdesk/desktop/client-release.cjs');
+const rustDeskArtifacts = {
+  'rustdesk-windows': `ATB-RustDesk-${rustDeskRelease.bundledVersion}-Windows-x64.exe`,
+  'rustdesk-linux': `ATB-RustDesk-${rustDeskRelease.bundledVersion}-Linux-x64.deb`,
+};
 export function assertPublicBinary(content,filename){
   if(filename!==bundledClientPath||createHash('sha256').update(content).digest('hex')!==require('../modules/rustdesk/desktop/client-release.cjs').sha256)throw Error(`Public binary checksum rejected: ${filename}`);
 }
@@ -28,6 +32,7 @@ export function assertPublicSourcePath(filename) {
     || /^modules\/freecamera\/(?:RECORDING-ARCHIVE\.md|archive\/(?:baidu|receiver|store|verify|worker)\.js|archive\/package\.json)$/.test(filename)
     || /^modules\/assistant\/docs\/licenses\/(?:node|pinyin-pro|dsh-pet|dsh-music-panel)\/(?:LICENSE(?:\.txt)?|provenance\.json)$/.test(filename)
     || /^modules\/assistant\/public\/vision\/(?:LICENSE|(?:tiny_face_detector_model|face_landmark_68_model)-shard1|face_recognition_model-shard[12])$/.test(filename)
+    || /^modules\/rustdesk\/tools\/standalone-windows\.nsi$/.test(filename)
     || /^modules\/(?:assistant|freecamera|hardware|rustdesk)\/(?:server|desktop|public|test|scripts|assistant|deploy|tools)\/[a-zA-Z0-9_.\/-]+\.(?:[cm]?js|html|css|svg|py|sh|service|timer|json|md|txt|ps1|rs)$/.test(filename)
     || /^modules\/(?:assistant|freecamera|hardware|rustdesk)\/docs\/(?:[a-zA-Z0-9_.-]+\.md|licenses\/[a-zA-Z0-9_.-]+\.txt)$/.test(filename)
     || /^modules\/freecamera\/models\/(?:metadata\.json|README\.md|LICENSE(?:\.txt)?)$/.test(filename);
@@ -93,123 +98,43 @@ export async function verifyFirstPartyRuntime(appDir, { sourceCommit, variant, s
   const packedPackage = JSON.parse(await readFile(path.join(appDir, 'package.json'), 'utf8'));
   if (!isDeepStrictEqual(packedPackage, runtimePackage(committedPackage))) throw Error(`Packaged platform manifest differs from source commit: ${variant}`);
 }
-export async function verifyPortablePayload(executable, unpacked, variant) {
-  if (process.platform !== 'win32') throw Error('Portable payload verification requires Windows and the bundled 7-Zip');
-  const tool = path.join(path.dirname(require.resolve('electron-winstaller/package.json')), 'vendor/7z-x64.exe');
-  const directory = path.join(root, 'test-results/atb/provenance', variant);
-  await rm(directory, { recursive: true, force: true }); await mkdir(directory, { recursive: true });
-  const payload = path.join(directory, 'app-64.7z'), extracted = path.join(directory, 'payload');
-  const fd = openSync(payload, 'w');
-  let wrapper;
-  try { wrapper = spawnSync(tool, ['e', '-so', executable, '$PLUGINSDIR/app-64.7z'], { windowsHide: true, stdio: ['ignore', fd, 'pipe'] }); }
-  finally { closeSync(fd); }
-  if (wrapper.status !== 0 || (await stat(payload)).size === 0) throw Error(`Portable embedded payload unavailable: ${variant}`);
-  const extraction = spawnSync(tool, ['x', '-y', `-o${extracted}`, payload], { windowsHide: true, maxBuffer: 4 * 1024 * 1024 });
-  if (extraction.status !== 0) throw Error(`Portable payload extraction failed: ${variant}`);
-  const expected = await fileList(unpacked), actual = await fileList(extracted);
-  if (JSON.stringify(expected) !== JSON.stringify(actual)) throw Error(`Portable payload file set differs from tested unpacked application: ${variant}`);
-  for (const filename of expected) if (await sha256(path.join(unpacked, filename)) !== await sha256(path.join(extracted, filename))) throw Error(`Portable payload differs from tested unpacked application: ${variant}/${filename}`);
-  await rm(directory, { recursive: true, force: true });
+async function inventory(output) {
+  return Promise.all(Object.entries(rustDeskArtifacts).map(async ([variant, file]) => {
+    const filename = path.join(output, file);
+    const { size } = await stat(filename);
+    if (!size) throw Error('Empty RustDesk package: ' + file);
+    return { variant, file, size, sha256: await sha256(filename) };
+  }));
 }
-export function verifySourceCommit(sourceCommit, version) {
-  const current = sourceMetadata();
-  if (!/^[0-9a-f]{40}$/.test(sourceCommit || '') || sourceCommit !== current.sourceCommit) throw Error('Release source commit must be the clean current HEAD');
-  git(['cat-file', '-e', `${sourceCommit}^{commit}`]);
-  const older = tag => { const a = tag.replace(/^v/, '').split('.').map(Number), b = version.split('.').map(Number); for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] < b[i]; return false; };
-  const tags = git(['tag', '--sort=-version:refname']).split('\n').filter(tag => /^v?\d+\.\d+\.\d+$/.test(tag) && older(tag));
-  const previousTag = tags[0] || null;
-  if (previousTag) {
-    const previous = git(['rev-parse', `${previousTag}^{commit}`]);
-    if (sourceCommit === previous) throw Error('A new source commit is required since the previous release tag');
-    git(['merge-base', '--is-ancestor', previous, sourceCommit]);
-    const files = git(['diff', '--name-only', previous, sourceCommit]).split('\n').filter(Boolean);
-    if (!files.some(filename => /^(?:server|public|desktop|scripts|modules)\/.*\.(?:[cm]?js|py|html|css|sh)$/.test(filename))) throw Error('A release requires a tracked source change beyond release metadata');
-  }
-  return previousTag;
-}
-export async function verifyArchive(filename, sourceCommit, version) {
-  const Zip = require('adm-zip'), archive = new Zip(filename);
-  const tracked = git(['ls-tree', '-r', '--name-only', sourceCommit]).split('\n').filter(Boolean).sort();
-  const entries = archive.getEntries().filter(entry => !entry.isDirectory);
-  const files = new Map();
-  for (const entry of entries) {
-    const name = entry.entryName.startsWith(`ATB-${version}/`) ? entry.entryName.slice(`ATB-${version}/`.length) : entry.entryName;
-    assertPublicSourcePath(name);
-    if (files.has(name)) throw Error(`Duplicate archive entry: ${name}`);
-    files.set(name, entry);
-  }
-  if (JSON.stringify([...files.keys()].sort()) !== JSON.stringify(tracked)) throw Error('Source archive must contain exactly the committed public files');
-  for (const name of tracked) {
-    assertPublicSourcePath(name);
-    const buffer = files.get(name).getData();
-    if(name===bundledClientPath)assertPublicBinary(buffer,name);
-    else assertPublicText(buffer.toString('utf8'), name);
-    const result = spawnSync('git', ['show', `${sourceCommit}:${name}`], { cwd: root, windowsHide: true, maxBuffer: 32 * 1024 * 1024 });
-    if (result.status !== 0 || !createHash('sha256').update(buffer).digest().equals(createHash('sha256').update(result.stdout).digest())) throw Error(`Archive differs from source commit: ${name}`);
-  }
-}
-export async function createManifest(output) {
+export async function createManifest(output, { sourceCommit = git(['rev-parse', 'HEAD']) } = {}) {
   const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
   output ||= releaseDirectory(pkg.version);
-  const artifacts = [];
-  for (const variant of ['full', 'core']) {
-    const build = JSON.parse(await readFile(path.join(output, `${variant}-build.json`), 'utf8'));
-    artifacts.push({ variant, file: build.file, sha256: await sha256(path.join(output, build.file)), size: (await stat(path.join(output, build.file))).size, version: build.version, sourceCommit: build.sourceCommit });
-  }
-  const sourceName = `ATB-${pkg.version}-source.zip`;
-  const manifest = { product: 'ATB', version: pkg.version, sourceCommit: artifacts[0].sourceCommit,
-    sourceArchive: { file: sourceName, sha256: await sha256(path.join(output, sourceName)), size: (await stat(path.join(output, sourceName))).size }, artifacts };
+  const manifest = {
+    product: 'ATB RustDesk',
+    version: rustDeskRelease.bundledVersion,
+    sourceCommit,
+    artifacts: await inventory(output),
+  };
   await writeFile(path.join(output, 'release-manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
-  await writeFile(path.join(output, 'SHA256SUMS'), await checksumText(output, manifest));
+  await writeFile(path.join(output, 'SHA256SUMS'), checksumText(manifest));
   return manifest;
 }
-async function checksumText(output, manifest) {
-  const files = [manifest.sourceArchive.file, ...manifest.artifacts.map(item => item.file), 'release-manifest.json'];
-  return (await Promise.all(files.map(async file => `${await sha256(path.join(output, file))}  ${file}`))).join('\n') + '\n';
+function checksumText(manifest) {
+  return manifest.artifacts.map(({ file, sha256 }) => sha256 + '  ' + file).join('\n') + '\n';
 }
 export async function verifyChecksums(output, manifest) {
   const actual = await readFile(path.join(output, 'SHA256SUMS'), 'utf8');
-  if (actual !== await checksumText(output, manifest)) throw Error('SHA256SUMS must match the source archive, both executables and release-manifest.json');
+  if (actual !== checksumText(manifest)) throw Error('SHA256SUMS must match the two RustDesk packages');
 }
 export async function checkRelease(output) {
   const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
   output ||= releaseDirectory(pkg.version);
   const manifest = JSON.parse(await readFile(path.join(output, 'release-manifest.json'), 'utf8'));
-  if (manifest.product !== 'ATB' || manifest.version !== pkg.version) throw Error('Release version mismatch');
-  const previousTag = verifySourceCommit(manifest.sourceCommit, manifest.version);
-  if (manifest.sourceArchive?.file !== `ATB-${manifest.version}-source.zip`) throw Error('Source archive name mismatch');
-  if (!Array.isArray(manifest.artifacts) || manifest.artifacts.length !== 2) throw Error('Both full and core artifacts are required');
-  for (const variant of ['full', 'core']) {
-    const artifact = manifest.artifacts.find(item => item.variant === variant);
-    if (!artifact || artifact.file !== `ATB-${manifest.version}-Windows-x64-${variant}.exe` || artifact.version !== manifest.version || artifact.sourceCommit !== manifest.sourceCommit) throw Error(`Artifact metadata mismatch: ${variant}`);
-    const build = JSON.parse(await readFile(path.join(output, `${variant}-build.json`), 'utf8'));
-    if (build.development !== false || build.sourceCommit !== manifest.sourceCommit || build.variant !== variant || build.version !== manifest.version || build.sha256 !== artifact.sha256) throw Error(`Development or mismatched build: ${variant}`);
-    const appDir = path.join(output, variant, 'win-unpacked/resources/app');
-    const packed = JSON.parse(await readFile(path.join(appDir, 'build-info.json'), 'utf8'));
-    if (packed.development !== false || packed.sourceCommit !== manifest.sourceCommit || packed.version !== manifest.version || packed.variant !== variant) throw Error(`Packaged provenance mismatch: ${variant}`);
-    for (const filename of await fileList(appDir)) assertRuntimePath(filename, variant);
-    await verifyFirstPartyRuntime(appDir, { sourceCommit: manifest.sourceCommit, variant });
-    const expected = variant === 'full' ? fullModuleIds : [];
-    if (JSON.stringify(packed.modules) !== JSON.stringify(expected) || JSON.stringify(Object.keys(packed.dependencies.platform)) !== JSON.stringify(['node-forge'])) throw Error(`Packaged module/dependency metadata mismatch: ${variant}`);
-    if (variant === 'full') {
-      for (const id of expected) {
-        const module = JSON.parse(await readFile(path.join(appDir, 'modules', id, 'module.json'), 'utf8'));
-        if (module.id !== id || module.version !== manifest.version) throw Error(`Packaged module version mismatch: ${id}`);
-      }
-      const client = require('../modules/rustdesk/desktop/client-release.cjs');
-      if (await sha256(path.join(appDir, 'modules/rustdesk/runtime', client.file)) !== client.sha256) throw Error('Packaged RustDesk client checksum mismatch');
-      const model = path.join(appDir, 'modules/freecamera/models');
-      const metadata = JSON.parse(await readFile(path.join(model, 'metadata.json'), 'utf8'));
-      if (await sha256(path.join(model, 'yolox_tiny.onnx')) !== metadata.sha256) throw Error('Packaged camera model checksum mismatch');
-    }
-  }
-  for (const artifact of [manifest.sourceArchive, ...manifest.artifacts]) {
-    if (!/^[a-f0-9]{64}$/.test(artifact.sha256 || '') || await sha256(path.join(output, artifact.file)) !== artifact.sha256 || (await stat(path.join(output, artifact.file))).size !== artifact.size) throw Error(`Artifact integrity mismatch: ${artifact.file}`);
-  }
-  for (const artifact of manifest.artifacts) await verifyPortablePayload(path.join(output, artifact.file), path.join(output, artifact.variant, 'win-unpacked'), artifact.variant);
-  await verifyArchive(path.join(output, manifest.sourceArchive.file), manifest.sourceCommit, manifest.version);
+  if (manifest.product !== 'ATB RustDesk' || manifest.version !== rustDeskRelease.bundledVersion) throw Error('Release version mismatch');
+  if (manifest.sourceCommit !== sourceMetadata().sourceCommit) throw Error('Release source commit must be the clean current HEAD');
+  if (!isDeepStrictEqual(manifest.artifacts, await inventory(output))) throw Error('RustDesk package integrity or metadata mismatch');
   await verifyChecksums(output, manifest);
-  console.log(`Release validation passed: ATB ${manifest.version}; full, core, committed source archive and SHA-256 verified${previousTag ? ` since ${previousTag}` : ' (initial release)'}`);
+  console.log('Release validation passed for both standalone RustDesk UDP-only packages.');
   return manifest;
 }
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {

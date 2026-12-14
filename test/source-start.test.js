@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
 const load = () => require('../scripts/start-desktop.cjs');
+const launcherSource = readFileSync(new URL('../scripts/start-desktop.cjs', import.meta.url), 'utf8');
 
 function fixture(t) {
   const root = mkdtempSync(path.join(tmpdir(), 'atb source launch '));
@@ -36,6 +38,104 @@ function fixture(t) {
   }
   return { root, put, calls, run, platform: 'win32', arch: 'x64', nodeVersion: '22.15.0', log() {} };
 }
+
+function trackingCheckout(t) {
+  const context = fixture(t);
+  const scratch = mkdtempSync(path.join(tmpdir(), 'atb source upstream '));
+  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  const remote = path.join(scratch, 'remote.git');
+  const publisher = path.join(scratch, 'publisher');
+  const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: path.join(scratch, 'gitconfig'), GIT_TERMINAL_PROMPT: '0' };
+  const git = (cwd, ...args) => {
+    const result = spawnSync('git', ['-c', 'user.name=ATB Test', '-c', 'user.email=atb@example.invalid', ...args], { cwd, env, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.error?.message || result.stderr);
+    return result.stdout.trim();
+  };
+  git(scratch, 'init', '--bare', '--initial-branch=published', remote);
+  git(context.root, 'init', '--initial-branch=local');
+  context.put('.gitignore', 'node_modules/\nlocal-data/\n');
+  context.put('scripts/start-desktop.cjs', launcherSource);
+  git(context.root, 'add', '.');
+  git(context.root, 'commit', '-m', 'Initial source');
+  git(context.root, 'remote', 'add', 'source', remote);
+  git(context.root, 'push', '--set-upstream', 'source', 'HEAD:refs/heads/published');
+  git(scratch, 'clone', '--quiet', remote, publisher);
+  const publish = (filename, content, { force = false } = {}) => {
+    const destination = path.join(publisher, filename);
+    mkdirSync(path.dirname(destination), { recursive: true });
+    writeFileSync(destination, content);
+    git(publisher, 'add', ...(force ? ['-f'] : []), '--', filename);
+    git(publisher, 'commit', '-m', 'Update upstream source');
+    git(publisher, 'push', '--quiet');
+    return git(publisher, 'rev-parse', 'HEAD');
+  };
+  const logs = [];
+  const run = (command, args, options) => command === 'git' ? spawnSync(command, args, options) : context.run(command, args, options);
+  return { ...context, env, git, publish, run, logs, log: message => logs.push(message) };
+}
+
+test('source startup fetches its configured upstream and runs the updated launcher with the original arguments', t => {
+  const context = trackingCheckout(t);
+  const { root, git, publish } = context;
+  load().prepareDesktop({ ...context, platform: process.platform, arch: process.arch, nodeVersion: process.versions.node });
+  publish('desktop/native-launch.cjs', "console.log('updated desktop', ...process.argv.slice(2), process.env.ATB_SOURCE_UPDATE_REEXEC);\n");
+  const expected = publish('scripts/start-desktop.cjs', launcherSource + "\nconsole.log('updated launcher');\n");
+  const result = spawnSync(process.execPath, ['scripts/start-desktop.cjs', '--isolated'], { cwd: root, env: context.env, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.error?.message || result.stderr);
+  assert.equal(git(root, 'rev-parse', 'HEAD'), expected);
+  assert.match(result.stdout, /updated desktop --isolated undefined/);
+  assert.match(result.stdout, /updated launcher/);
+  assert.equal((result.stdout.match(/Checking for source updates/g) || []).length, 1);
+});
+
+test('source startup preserves local edits and still starts with the current checkout', t => {
+  const context = trackingCheckout(t);
+  const { root, git, publish, put, logs, calls } = context;
+  const before = git(root, 'rev-parse', 'HEAD');
+  const upstream = publish('desktop/native-launch.cjs', 'upstream launcher\n');
+  put('desktop/native-launch.cjs', 'local launcher\n');
+  put('local-work.txt', 'untracked fixture\n');
+  load().startDesktop(context);
+  assert.equal(git(root, 'rev-parse', 'HEAD'), before);
+  assert.equal(git(root, 'rev-parse', '@{upstream}'), upstream);
+  assert.equal(readFileSync(path.join(root, 'desktop/native-launch.cjs'), 'utf8'), 'local launcher\n');
+  assert.equal(readFileSync(path.join(root, 'local-work.txt'), 'utf8'), 'untracked fixture\n');
+  assert.match(logs.join('\n'), /Local changes/);
+  assert.ok(calls.at(-1).args[0].endsWith('native-launch.cjs'));
+});
+
+test('source startup falls back when diverged or when fetch fails', t => {
+  const context = trackingCheckout(t);
+  const { root, git, publish, put, logs, calls } = context;
+  publish('desktop/native-launch.cjs', 'upstream launcher\n');
+  put('local-work.txt', 'local commit\n');
+  git(root, 'add', 'local-work.txt');
+  git(root, 'commit', '-m', 'Keep local changes');
+  const before = git(root, 'rev-parse', 'HEAD');
+  load().startDesktop(context);
+  assert.match(logs.join('\n'), /have diverged/);
+  assert.ok(calls.at(-1).args[0].endsWith('native-launch.cjs'));
+  git(root, 'remote', 'set-url', 'source', path.join(root, 'missing-remote.git'));
+  logs.length = 0;
+  calls.length = 0;
+  load().startDesktop(context);
+  assert.equal(git(root, 'rev-parse', 'HEAD'), before);
+  assert.match(logs.join('\n'), /Could not fetch source updates/);
+  assert.ok(calls.at(-1).args[0].endsWith('native-launch.cjs'));
+});
+
+test('source startup never replaces ignored local data when upstream starts tracking the same file', t => {
+  const context = trackingCheckout(t);
+  const { root, git, publish, put, logs, calls } = context;
+  const before = git(root, 'rev-parse', 'HEAD');
+  publish('local-data/settings.txt', 'public default\n', { force: true });
+  put('local-data/settings.txt', 'private fixture\n');
+  load().startDesktop(context);
+  assert.equal(git(root, 'rev-parse', 'HEAD'), before);
+  assert.equal(readFileSync(path.join(root, 'local-data/settings.txt'), 'utf8'), 'private fixture\n');
+  assert.match(logs.join('\n'), /Could not fast-forward/);
+  assert.ok(calls.at(-1).args[0].endsWith('native-launch.cjs'));
+});
 
 test('fresh source checkout prepares both locked installations and Electron before starting DSH', t => {
   const context = fixture(t);

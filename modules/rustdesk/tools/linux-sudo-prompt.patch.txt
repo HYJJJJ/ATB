@@ -1,0 +1,24 @@
+diff --git a/src/platform/gtk_sudo.rs b/src/platform/gtk_sudo.rs
+--- a/src/platform/gtk_sudo.rs
++++ b/src/platform/gtk_sudo.rs
+@@ -471,7 +471,9 @@ fn child(su_user: Option<String>, args: Vec<String>) -> ResultType<()> {
+     // https://doc.rust-lang.org/std/env/consts/constant.OS.html
+     let os = std::env::consts::OS;
+     let bsd = os == "freebsd" || os == "dragonfly" || os == "netbsd" || os == "openbsd";
+-    let mut params = vec!["sudo".to_string()];
++    // The GUI reads the sudo prompt from a PTY and expects a trailing colon.
++    // Use the same prompt on distributions with a customized sudoers prompt.
++    let mut params = vec!["sudo".to_string(), "-p".to_string(), "Password:".to_string()];
+     if su_user.is_some() {
+         params.push("-S".to_string());
+     }
+@@ -540,8 +542,8 @@ fn child(su_user: Option<String>, args: Vec<String>) -> ResultType<()> {
+ }
+
+ fn get_echo_turn_off(fd: RawFd) -> Result<bool, Error> {
+-    let tios = termios::Termios::from_fd(fd)?;
+     for _ in 0..10 {
++        let tios = termios::Termios::from_fd(fd)?;
+         if tios.c_lflag & termios::ECHO == 0 {
+             return Ok(true);
+         }

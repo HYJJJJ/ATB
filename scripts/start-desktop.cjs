@@ -3,8 +3,54 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 
-function prepareDesktop({ root, run = spawnSync, env = process.env, platform = process.platform, arch = process.arch, nodeVersion = process.versions.node, log = console.log }) {
+function checkNodeVersion(nodeVersion = process.versions.node) {
   if (Number(nodeVersion.split('.')[0]) < 22) throw Error('Please install Node.js 22 or newer, then run Start-ATB-Desktop.cmd again.');
+}
+
+function updateSource({ root, run, env, log }) {
+  if (!fs.existsSync(path.join(root, '.git'))) return false;
+  const gitEnv = { ...env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
+  const git = (args, options) => run('git', args, { cwd: root, env: gitEnv, windowsHide: true, encoding: 'utf8', ...options });
+  const skip = reason => {
+    log(`[ATB] ${reason} Starting current source.`);
+    return false;
+  };
+  const branch = git(['symbolic-ref', '--quiet', 'HEAD']);
+  if (branch.error?.code === 'ENOENT') return skip('Git is unavailable.');
+  if (branch.status !== 0) return skip('No checked-out Git branch to update.');
+  const branchRef = branch.stdout.trim();
+  const tracking = git(['for-each-ref', '--format=%(upstream:remotename)%00%(upstream:remoteref)%00%(upstream)', '--', branchRef]);
+  const [remote, remoteRef, upstream] = tracking.stdout?.trim().split('\0') ?? [];
+  if (tracking.status !== 0 || !remote || !remoteRef || !upstream) return skip('This branch has no configured upstream.');
+
+  log('[ATB] Checking for source updates...');
+  const fetch = git(['fetch', '--quiet', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', '--', remote, remoteRef], { timeout: 15000 });
+  if (fetch.status !== 0) return skip(fetch.error?.code === 'ETIMEDOUT' ? 'Source update check timed out.' : 'Could not fetch source updates.');
+  const target = git(['rev-parse', '--verify', upstream + '^{commit}']);
+  if (target.status !== 0) return skip('Could not read the fetched source revision.');
+  const revision = target.stdout.trim();
+  const local = git(['rev-parse', '--verify', 'HEAD']);
+  if (local.status !== 0) return skip('Could not read the current source revision.');
+  const current = local.stdout.trim();
+  const distance = git(['rev-list', '--left-right', '--count', `${current}...${revision}`]);
+  if (distance.status !== 0) return skip('Could not compare local and upstream revisions.');
+  const [ahead, behind] = distance.stdout.trim().split(/\s+/).map(Number);
+  if (!behind) return skip(ahead ? 'Local source already includes the upstream revision.' : 'Source is up to date.');
+  if (ahead) return skip('The local branch and upstream have diverged.');
+
+  const status = git(['status', '--porcelain', '--untracked-files=normal']);
+  if (status.status !== 0) return skip('Could not check for local source changes.');
+  if (status.stdout.trim()) return skip('Source updates are available. Local changes need to be saved before updating.');
+  const active = git(['symbolic-ref', '--quiet', 'HEAD']);
+  if (active.status !== 0 || active.stdout.trim() !== branchRef) return skip('The checked-out branch changed during the update check.');
+  const merged = git(['merge', '--ff-only', '--no-autostash', '--no-overwrite-ignore', '--quiet', '--', revision]);
+  if (merged.status !== 0) return skip('Could not fast-forward local source.');
+  log(`[ATB] Updated source to ${revision.slice(0, 12)}. Restarting the launcher.`);
+  return true;
+}
+
+function prepareDesktop({ root, run = spawnSync, env = process.env, platform = process.platform, arch = process.arch, nodeVersion = process.versions.node, log = console.log }) {
+  checkNodeVersion(nodeVersion);
   if (!fs.existsSync(path.join(root, 'modules/assistant/package-lock.json'))) throw Error('Assistant source is missing. Download or clone the complete main branch, including modules/assistant.');
   function invoke(command, args, cwd, childEnv, shell = false) {
     const result = run(command, args, { cwd, env: childEnv, shell, windowsHide: true, stdio: 'inherit' });
@@ -74,12 +120,24 @@ function startDesktop(options = {}) {
   const root = options.root || path.resolve(__dirname, '..');
   const args = options.args || [];
   if (args.some(arg => !['--isolated', '--setup-only'].includes(arg))) throw Error('Usage: Start-ATB-Desktop.cmd [--isolated] [--setup-only]');
-  prepareDesktop({ ...options, root });
+  checkNodeVersion(options.nodeVersion);
+  const run = options.run || spawnSync, log = options.log || console.log;
+  const env = { ...(options.env || process.env) };
+  const restarted = env.ATB_SOURCE_UPDATE_REEXEC === '1';
+  delete env.ATB_SOURCE_UPDATE_REEXEC;
+  if (!restarted && updateSource({ root, run, env, log })) {
+    const result = run(process.execPath, [path.join(root, 'scripts/start-desktop.cjs'), ...args], {
+      cwd: root, env: { ...env, ATB_SOURCE_UPDATE_REEXEC: '1' }, windowsHide: true, stdio: 'inherit',
+    });
+    if (result.error || result.status !== 0) throw Error(result.error?.message || `Updated launcher exited with code ${result.status}.`);
+    return;
+  }
+  prepareDesktop({ ...options, root, env });
   if (args.includes('--setup-only')) return;
-  const env = { ...(options.env || process.env), ATB_NATIVE_ASSISTANT: '1' };
+  env.ATB_NATIVE_ASSISTANT = '1';
   for (const key of Object.keys(env)) if (key.toUpperCase() === 'ELECTRON_RUN_AS_NODE') delete env[key];
-  (options.log || console.log)('[ATB] Starting DeepSeek Harness with embedded ATB tools from this checkout.');
-  const result = (options.run || spawnSync)(process.execPath, [path.join(root, 'desktop/native-launch.cjs'), ...args.filter(arg => arg !== '--setup-only')], { cwd: root, env, windowsHide: true, stdio: 'inherit' });
+  log('[ATB] Starting DeepSeek Harness with embedded ATB tools from this checkout.');
+  const result = run(process.execPath, [path.join(root, 'desktop/native-launch.cjs'), ...args], { cwd: root, env, windowsHide: true, stdio: 'inherit' });
   if (result.error || result.status !== 0) throw Error(result.error?.message || `DSH exited with code ${result.status}. See the error above.`);
 }
 

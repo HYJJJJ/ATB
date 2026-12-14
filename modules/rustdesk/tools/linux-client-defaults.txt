@@ -1,0 +1,11 @@
+    if let (Some(id_server), Some(relay_server), Some(public_key)) = (
+        option_env!("ATB_RUSTDESK_ID_SERVER"),
+        option_env!("ATB_RUSTDESK_RELAY_SERVER"),
+        option_env!("ATB_RUSTDESK_PUBLIC_KEY"),
+    ) {
+        config::DEFAULT_SETTINGS.write().unwrap().extend([
+            ("custom-rendezvous-server".to_owned(), id_server.to_owned()),
+            ("relay-server".to_owned(), relay_server.to_owned()),
+            ("key".to_owned(), public_key.to_owned()),
+        ]);
+    }

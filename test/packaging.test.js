@@ -67,19 +67,21 @@ test('release provenance rejects altered or missing first-party runtime bytes', 
   await assert.rejects(verifyFirstPartyRuntime(directory, options), /file set differs/);
 });
 
-test('manifest writes exact SHA256SUMS including its own hash and rejects checksum tampering', async t => {
+test('release manifest requires both standalone UDP-only packages and lists only their checksums', async t => {
   const directory = await mkdtemp(path.join(tmpdir(), 'atb-checksums-test-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const { version } = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
-  const source = `ATB-${version}-source.zip`;
-  await writeFile(path.join(directory, source), 'source fixture');
-  for (const variant of ['full', 'core']) {
-    const file = `ATB-${version}-Windows-x64-${variant}.exe`;
-    await writeFile(path.join(directory, file), `${variant} executable fixture`);
-    await writeFile(path.join(directory, `${variant}-build.json`), JSON.stringify({ file, version, sourceCommit: 'a'.repeat(40) }));
-  }
-  const manifest = await createManifest(directory);
-  const files = [source, ...manifest.artifacts.map(item => item.file), 'release-manifest.json'];
+  const rustDesk = (await import('../modules/rustdesk/desktop/client-release.cjs')).default;
+  const version = rustDesk.bundledVersion;
+  const sourceCommit = 'a'.repeat(40);
+  const files = [`ATB-RustDesk-${version}-Windows-x64.exe`, `ATB-RustDesk-${version}-Linux-x64.deb`];
+  await writeFile(path.join(directory, files[0]), 'RustDesk Windows fixture');
+  await assert.rejects(createManifest(directory, { sourceCommit }), /ENOENT/);
+  await writeFile(path.join(directory, files[1]), 'RustDesk Linux fixture');
+  await writeFile(path.join(directory, 'ATB-Windows-x64-full.exe'), 'old ATB fixture');
+  const manifest = await createManifest(directory, { sourceCommit });
+  assert.equal(manifest.sourceCommit, sourceCommit);
+  assert.equal(manifest.version, version);
+  assert.deepEqual(manifest.artifacts.map(item => item.file), files);
   const expected = (await Promise.all(files.map(async file => `${await sha256(path.join(directory, file))}  ${file}`))).join('\n') + '\n';
   assert.equal(await readFile(path.join(directory, 'SHA256SUMS'), 'utf8'), expected);
   assert.equal('checksums' in manifest, false, 'manifest must not depend on its own checksum file');

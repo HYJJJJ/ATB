@@ -9,6 +9,13 @@ const { ensureWindowsService } = require('./windows-service.cjs');
 const { restoreWindowsWindow, enableWindowsIncoming } = require('./windows-window.cjs');
 const { readLocalConfiguration } = require('./local-configuration.cjs');
 
+function bundleVersion(file) {
+  const checksum = createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  if (checksum === clientRelease.sha256) return clientRelease.bundledVersion;
+  if (checksum === clientRelease.downloadSha256) return clientRelease.version;
+  return null;
+}
+
 function validateRemoteId(value) {
   if (typeof value !== 'string' || !/^[0-9 ]{6,30}$/.test(value)) throw Error('请输入 6 至 20 位数字的 RustDesk ID');
   const id = value.replaceAll(' ', '');
@@ -65,20 +72,20 @@ function createDesktopModule({
     if (!executable) return { launched: false, installed: false, error: '当前系统不支持 ATB RustDesk Windows x64 客户端。' };
     if (executable === bundle) {
       if (!bundledLaunch) {
-        const checksum = createHash('sha256').update(fs.readFileSync(bundle)).digest('hex');
-        if (checksum !== clientRelease.sha256 && checksum !== clientRelease.downloadSha256) throw Error('ATB RustDesk 文件校验失败，请重新获取 ATB 客户端');
+        const version = bundleVersion(bundle);
+        if (!version) throw Error('ATB RustDesk 文件校验失败，请重新获取 ATB 客户端');
         // Open and Connect share extraction and main-window startup.
-        bundledLaunch = start(bundle, [], true).finally(() => { bundledLaunch = null; });
+        bundledLaunch = start(bundle, [], true).then(() => version).finally(() => { bundledLaunch = null; });
       }
-      await bundledLaunch;
+      const version = await bundledLaunch;
       if (closed) throw Error('RustDesk 模块已关闭');
       if (args.length) {
         if (!process.env.LOCALAPPDATA) throw Error('无法确定 RustDesk 用户目录');
-        const unpacked = path.join(process.env.LOCALAPPDATA, 'ATB', 'RustDesk', clientRelease.version, 'client', 'rustdesk.exe');
+        const unpacked = path.join(process.env.LOCALAPPDATA, 'ATB', 'RustDesk', version, 'client', 'rustdesk.exe');
         if (!fs.existsSync(unpacked)) throw Error('ATB RustDesk 展开后未找到客户端');
         await start(unpacked, args);
       }
-      return { launched: true, installed: true, version: clientRelease.version, portable: true };
+      return { launched: true, installed: true, version, portable: true };
     }
     if (!servicePreparation) {
       servicePreparation = ensureWindowsService(executable).finally(() => { servicePreparation = null; });
@@ -114,7 +121,12 @@ function createDesktopModule({
   }
   return {
     handlers: {
-      async status() { const client = findClient(); return { supported: process.platform === 'win32', canPrepare: process.platform === 'win32' && process.arch === 'x64', installed: Boolean(client), portable: client === bundle, version: client === bundle ? clientRelease.version : null, configurationMethod: 'manual' }; },
+      async status() {
+        const client = findClient();
+        const portable = client === bundle;
+        const version = portable ? bundleVersion(bundle) : null;
+        return { supported: process.platform === 'win32', canPrepare: process.platform === 'win32' && process.arch === 'x64', installed: Boolean(client), portable, version, configurationMethod: 'manual' };
+      },
       async localConfiguration(owner) {
         if (process.platform !== 'win32') return null;
         const contents = localPage(owner);

@@ -355,16 +355,20 @@ fn request_allows_tcp_punch(webrtc_sdp_offer: &str) -> bool {
     webrtc_sdp_offer.is_empty()
 }
 
+pub(crate) const ATB_UDP_ONLY: bool = cfg!(feature = "atb-udp-only");
+const NO_UDP_PATH: &str = "UDP-only mode: no direct UDP connection could be established";
+
 /// TCP punch is a user option like the other direct transports, but it is also the backstop:
 /// with every direct transport switched off there would be nothing left to punch with, so it
 /// runs regardless. Only the switches decide that — a transport that is enabled but fails to
 /// materialize (no public v6 address, offerer setup error) leaves this alone, because the
 /// relay fallback already covers a round that ends up with no usable direct transport.
 fn tcp_punch_allowed() -> bool {
-    crate::get_tcp_punch_enabled()
-        || !(crate::get_udp_punch_enabled()
-            || crate::get_ipv6_punch_enabled()
-            || crate::get_webrtc_enabled())
+    !ATB_UDP_ONLY
+        && (crate::get_tcp_punch_enabled()
+            || !(crate::get_udp_punch_enabled()
+                || crate::get_ipv6_punch_enabled()
+                || crate::get_webrtc_enabled()))
 }
 
 impl Client {
@@ -436,6 +440,14 @@ impl Client {
         if config::is_incoming_only() && !is_switch_sides_back(conn_type, &interface).await {
             bail!("Incoming only mode");
         }
+        if ATB_UDP_ONLY {
+            if interface.is_force_relay() || Config::is_proxy() {
+                bail!("UDP-only mode: relay is required by the current settings");
+            }
+            if crate::is_direct_ip_access(peer) {
+                bail!("UDP-only mode: connect using the remote RustDesk ID");
+            }
+        }
         // to-do: remember the port for each peer, so that we can retry easier
         if hbb_common::is_ip_str(peer) {
             return Ok((
@@ -491,7 +503,7 @@ impl Client {
 
         // Same relay gate as the v6 socket below: under any forced relay the v6 punch cannot
         // be used, so probing v6 reachability is wasted work on every such connection.
-        if crate::get_ipv6_punch_enabled() && !interface.is_force_relay() {
+        if (ATB_UDP_ONLY || crate::get_ipv6_punch_enabled()) && !interface.is_force_relay() {
             crate::test_ipv6().await;
         }
 
@@ -499,7 +511,7 @@ impl Client {
         let udp =
         // no need to care about multiple rendezvous servers case, since it is acutally not used any more.
         // Shared state for UDP NAT test result
-        if crate::get_udp_punch_enabled() && !interface.is_force_relay() {
+        if (ATB_UDP_ONLY || crate::get_udp_punch_enabled()) && !interface.is_force_relay() {
             if let Ok((socket, addr)) = new_direct_udp_for_unverified(&rendezvous_server).await {
                 let udp_port = Arc::new(Mutex::new(0));
                 let up_cloned = udp_port.clone();
@@ -517,7 +529,7 @@ impl Client {
         };
         // Under force-relay a direct IPv6 path is not allowed, so don't bind the v6 socket;
         // the controlled side likewise skips v6 when relaying.
-        let ipv6 = if crate::get_ipv6_punch_enabled() && !interface.is_force_relay() {
+        let ipv6 = if (ATB_UDP_ONLY || crate::get_ipv6_punch_enabled()) && !interface.is_force_relay() {
             crate::get_ipv6_socket().await
         } else {
             None
@@ -612,7 +624,7 @@ impl Client {
     /// Relay-only ICE can then gather nothing. WebSocket does not: it tunnels only the signaling
     /// and relay legs, so the offer keeps full ICE and direct is exactly what it is there for.
     fn should_create_webrtc_offerer(interface: &impl Interface) -> bool {
-        if !crate::get_webrtc_enabled() {
+        if ATB_UDP_ONLY || !crate::get_webrtc_enabled() {
             return false;
         }
         if Config::is_proxy() {
@@ -897,12 +909,14 @@ impl Client {
         // waiting for the UDP NAT test. The WebRTC exchange does not replace that wait, it only
         // spends part of the same budget, so what is left of it is waited out here and a result
         // that has already arrived is taken at once.
-        if let Some(udp) = udp.1.as_ref().filter(|_| !legacy_secure) {
+        if let Some(udp) = udp.1.as_ref().filter(|_| ATB_UDP_ONLY || !legacy_secure) {
             let tm = udp_nat_wait_from;
             // rtt is the TCP connect time. When it is too short to be a real WAN round trip it
             // says nothing about the UDP path (a TUN VPN or the LAN gateway answered the
             // handshake, not the server), so fall back to the flat grace; otherwise trust it.
-            let udp_nat_wait = if rtt < Self::TCP_RTT_PLAUSIBLE_MIN {
+            let udp_nat_wait = if ATB_UDP_ONLY {
+                Duration::from_millis(Self::RELAY_FALLBACK_DELAY_MS)
+            } else if rtt < Self::TCP_RTT_PLAUSIBLE_MIN {
                 Self::UDP_NAT_TEST_GRACE
             } else {
                 rtt / 2
@@ -926,6 +940,10 @@ impl Client {
             .map(|(socket, addr)| (Some(socket), Some(addr)))
             .unwrap_or((None, None));
         let udp_nat_port = udp.1.map(|x| *x.lock().unwrap()).unwrap_or(0);
+        let mut udp_candidates = (None, None);
+        if ATB_UDP_ONLY && udp_nat_port == 0 && ipv6.1.is_none() {
+            bail!(NO_UDP_PATH);
+        }
         let webrtc_sdp_offer = webrtc_offerer
             .as_ref()
             .and_then(|g| g.stream())
@@ -957,7 +975,12 @@ impl Client {
         msg_out.set_punch_hole_request(PunchHoleRequest {
             id: peer.to_owned(),
             token: token.to_owned(),
-            nat_type: nat_type.into(),
+            // This NAT classification was measured over TCP and must not veto an offered UDP path.
+            nat_type: if ATB_UDP_ONLY && udp_nat_port > 0 {
+                NatType::UNKNOWN_NAT.into()
+            } else {
+                nat_type.into()
+            },
             licence_key: key.to_owned(),
             conn_type: conn_type.into(),
             version: crate::VERSION.to_owned(),
@@ -1032,22 +1055,13 @@ impl Client {
                             feedback = ph.feedback;
                             webrtc_sdp_answer = ph.webrtc_sdp_answer;
                             let s = udp.0.take();
-                            if udp_nat_port > 0 && ph.is_udp && s.is_some() {
-                                if let Some(s) = s {
-                                    allow_err!(s.connect(peer_addr).await);
-                                    udp.0 = Some(s);
-                                }
-                            }
-                            let s = ipv6.0.take();
-                            if !ph.socket_addr_v6.is_empty() && s.is_some() {
+                            let udp_socket = s.filter(|_| udp_nat_port > 0 && ph.is_udp)
+                                .map(|socket| (socket, peer_addr));
+                            let ipv6_socket = ipv6.0.take().and_then(|socket| {
                                 let addr = AddrMangle::decode(&ph.socket_addr_v6);
-                                if addr.port() > 0 {
-                                    if let Some(s) = s {
-                                        allow_err!(s.connect(addr).await);
-                                        ipv6.0 = Some(s);
-                                    }
-                                }
-                            }
+                                (addr.port() > 0).then_some((socket, addr))
+                            });
+                            udp_candidates = (udp_socket, ipv6_socket);
                             log::info!("{} Hole Punched {} = {}", punch_type, peer, peer_addr);
                             break 'punch_attempts;
                         }
@@ -1063,19 +1077,34 @@ impl Client {
                         if let Some(s) = ipv6.0 {
                             let addr = AddrMangle::decode(&rr.socket_addr_v6);
                             if addr.port() > 0 {
-                                if s.connect(addr).await.is_ok() {
-                                    connect_futures.push(
-                                        async move {
-                                            let (conn, kcp, typ) =
-                                                udp_nat_connect(s, "IPv6", CONNECT_TIMEOUT).await?;
-                                            Ok((conn, kcp, typ, true))
-                                        }
-                                        .boxed(),
-                                    );
-                                }
+                                connect_futures.push(
+                                    async move {
+                                        let (conn, kcp, typ) =
+                                            udp_nat_connect(s, addr, "IPv6", CONNECT_TIMEOUT).await?;
+                                        Ok((conn, kcp, typ, true))
+                                    }
+                                    .boxed(),
+                                );
                             }
                         }
                         signed_id_pk = rr.pk().into();
+                        if ATB_UDP_ONLY {
+                            // A relay response can still carry an IPv6 UDP candidate.
+                            if connect_futures.is_empty() {
+                                bail!(NO_UDP_PATH);
+                            }
+                            let ((mut conn, kcp, typ, direct), _) = select_ok(connect_futures)
+                                .await
+                                .map_err(|e| anyhow!("{NO_UDP_PATH}: {e}"))?;
+                            let pk = Self::secure_connection(&peer, signed_id_pk, &key, &mut conn)
+                                .await?;
+                            log::info!("{:?} used to establish {typ} connection", start.elapsed());
+                            return Ok((
+                                (conn, direct, pk, kcp, typ),
+                                (rr.feedback, rendezvous_server),
+                                false,
+                            ));
+                        }
                         let mut webrtc_bridge_stop = None;
                         let mut webrtc_for_connect = None;
                         if !rr.webrtc_sdp_answer.is_empty() {
@@ -1396,8 +1425,8 @@ impl Client {
                 &token,
                 conn_type,
                 interface,
-                udp.0,
-                ipv6.0,
+                udp_candidates.0,
+                udp_candidates.1,
                 webrtc_for_connect,
                 webrtc_bridge_stop,
                 allow_tcp_punch,
@@ -1425,8 +1454,8 @@ impl Client {
         token: &str,
         conn_type: ConnType,
         interface: impl Interface,
-        udp_socket_nat: Option<Arc<UdpSocket>>,
-        udp_socket_v6: Option<Arc<UdpSocket>>,
+        udp_socket_nat: Option<(Arc<UdpSocket>, SocketAddr)>,
+        udp_socket_v6: Option<(Arc<UdpSocket>, SocketAddr)>,
         webrtc_offerer: Option<WebRTCStream>,
         webrtc_bridge_stop: Option<oneshot::Sender<()>>,
         allow_tcp_punch: bool,
@@ -1445,7 +1474,10 @@ impl Client {
         let direct_failures = interface.get_lch().read().unwrap().direct_failures;
         let mut connect_timeout = 0;
         const MIN: u64 = 1000;
-        if is_local || peer_nat_type == NatType::SYMMETRIC {
+        if ATB_UDP_ONLY {
+            // The TCP NAT classification and TCP punch timing do not size the KCP handshake.
+            connect_timeout = CONNECT_TIMEOUT;
+        } else if is_local || peer_nat_type == NatType::SYMMETRIC {
             connect_timeout = MIN;
         } else {
             if relay_server.is_empty() {
@@ -1490,21 +1522,21 @@ impl Client {
                 .boxed(),
             );
         }
-        if let Some(udp_socket_nat) = udp_socket_nat {
+        if let Some((udp_socket_nat, addr)) = udp_socket_nat {
             direct_futures.push(
                 async move {
                     let (conn, kcp, typ) =
-                        udp_nat_connect(udp_socket_nat, "UDP", connect_timeout).await?;
+                        udp_nat_connect(udp_socket_nat, addr, "UDP", connect_timeout).await?;
                     Ok((conn, kcp, typ, true))
                 }
                 .boxed(),
             );
         }
-        if let Some(udp_socket_v6) = udp_socket_v6 {
+        if let Some((udp_socket_v6, addr)) = udp_socket_v6 {
             direct_futures.push(
                 async move {
                     let (conn, kcp, typ) =
-                        udp_nat_connect(udp_socket_v6, "IPv6", connect_timeout).await?;
+                        udp_nat_connect(udp_socket_v6, addr, "IPv6", connect_timeout).await?;
                     Ok((conn, kcp, typ, true))
                 }
                 .boxed(),
@@ -1564,6 +1596,12 @@ impl Client {
         // the relay requirement, and under ws-forced relay a direct full-ICE connection is the
         // preferred outcome, not a violation.
         if (interface.is_force_relay() && typ != "WebRTC") || conn.is_err() {
+            if ATB_UDP_ONLY {
+                return match conn {
+                    Err(e) => Err(anyhow!("{NO_UDP_PATH}: {e}")),
+                    Ok(_) => Err(anyhow!(NO_UDP_PATH)),
+                };
+            }
             if !relay_server.is_empty() {
                 let switch_code = interface.get_switch_code();
                 conn = Self::request_relay(
@@ -1811,6 +1849,9 @@ impl Client {
         conn_type: ConnType,
         switch_code: &str,
     ) -> ResultType<Stream> {
+        if ATB_UDP_ONLY {
+            bail!(NO_UDP_PATH);
+        }
         let mut succeed = false;
         let mut uuid = "".to_owned();
         let mut ipv4 = true;
@@ -1874,6 +1915,9 @@ impl Client {
         conn_type: ConnType,
         ipv4: bool,
     ) -> ResultType<Stream> {
+        if ATB_UDP_ONLY {
+            bail!(NO_UDP_PATH);
+        }
         crate::common::check_relay_uuid(&uuid)?;
         // The proxy's address family does not constrain the relay target.
         let relay_server = check_port(relay_server, RELAY_PORT);
@@ -5586,13 +5630,14 @@ async fn test_udp_uat(
 #[inline]
 async fn udp_nat_connect(
     socket: Arc<UdpSocket>,
+    peer: SocketAddr,
     typ: &'static str,
     ms_timeout: u64,
 ) -> ResultType<(Stream, Option<KcpStream>, &'static str)> {
-    crate::punch_udp(socket.clone(), false)
+    crate::punch_udp(&socket, peer, false)
         .await
         .map_err(|err| {
-            log::debug!("{err}");
+            log::debug!("{typ}: {err}");
             anyhow!(err)
         })?;
     let res = KcpStream::connect(socket, Duration::from_millis(ms_timeout))
@@ -5602,6 +5647,52 @@ async fn udp_nat_connect(
             anyhow!(err)
         })?;
     Ok((res.1, Some(res.0), typ))
+}
+
+#[cfg(all(test, feature = "atb-udp-only"))]
+mod atb_udp_only_tests {
+    use super::{tcp_punch_allowed, Client, ConnType, NO_UDP_PATH};
+
+    #[test]
+    fn tcp_punch_is_disabled() {
+        assert!(!tcp_punch_allowed());
+    }
+
+    #[tokio::test]
+    async fn relay_creation_is_rejected_before_connecting() {
+        let result = Client::create_relay(
+            "123456789",
+            String::new(),
+            "127.0.0.1:1".to_owned(),
+            "",
+            ConnType::DEFAULT_CONN,
+            true,
+        )
+        .await;
+        assert_eq!(
+            result.err().map(|e| e.to_string()).as_deref(),
+            Some(NO_UDP_PATH)
+        );
+    }
+
+    #[tokio::test]
+    async fn relay_negotiation_is_rejected_before_connecting() {
+        let result = Client::request_relay(
+            "123456789",
+            "127.0.0.1:1".to_owned(),
+            "127.0.0.1:1",
+            false,
+            "",
+            "",
+            ConnType::DEFAULT_CONN,
+            "",
+        )
+        .await;
+        assert_eq!(
+            result.err().map(|e| e.to_string()).as_deref(),
+            Some(NO_UDP_PATH)
+        );
+    }
 }
 
 #[cfg(test)]

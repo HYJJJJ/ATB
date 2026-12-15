@@ -11,9 +11,9 @@ SilentInstall silent
 AutoCloseWindow true
 SetCompressor /SOLID lzma
 InstallDir "$LOCALAPPDATA\ATB\RustDesk\${CLIENT_VERSION}"
-VIProductVersion "1.5.3.2"
+VIProductVersion "1.5.3.3"
 VIAddVersionKey /LANG=1033 "ProductName" "ATB RustDesk"
-VIAddVersionKey /LANG=1033 "FileDescription" "ATB RustDesk portable client (launcher 2)"
+VIAddVersionKey /LANG=1033 "FileDescription" "ATB RustDesk portable client (launcher 3)"
 VIAddVersionKey /LANG=1033 "FileVersion" "${CLIENT_VERSION}"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "RustDesk contributors; ATB packaging, AGPL-3.0"
 

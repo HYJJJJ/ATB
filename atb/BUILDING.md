@@ -32,6 +32,8 @@ cargo build --locked --release --lib --features flutter,hwcodec,vram --target x8
 
 产物为 `target/x86_64-pc-windows-msvc/release/librustdesk.dll`。完整 Flutter 界面构建方式见 `README.upstream.md` 和 `atb/upstream-workflows/` 的固定上游流程。
 
+仅 UDP 的 Windows 核心使用同一命令，将功能列表改为 `flutter,hwcodec,vram,atb-udp-only`。通过设备 ID 发起会话时，仅接受 IPv4 或 IPv6 UDP/KCP 直连。设备注册和连接协商仍可使用 TCP。UDP 无法建立时，客户端提示连接失败。若旧被控端仍因自身的 TCP NAT 分类拒绝 IPv4 UDP，可在被控端使用同一构建再测试。普通构建使用原有功能列表。
+
 本次 Windows 发行复用官方 `1.5.3+71` 的原生运行器和 Flutter 资源，仅重编 Rust 核心；并非本分支重新构建整个 Flutter UI。资源的逐文件摘要见 `atb/runtime-reference.json`。对应 Flutter UI、原生运行器源码均在本分支；运行时第三方许可见包中 `client/data/flutter_assets/NOTICES.Z`。
 
 ## 测试

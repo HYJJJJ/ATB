@@ -1,4 +1,4 @@
-"""Windows regression: resume a hidden client without replacing it or its files."""
+"""Windows regression for portable cold startup and hidden-window recovery."""
 import argparse
 import ctypes
 import hashlib
@@ -34,12 +34,17 @@ class Fixture : Form {
  [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] static extern IntPtr LoadLibrary(string p);
  [STAThread] static void Main(string[] args) {
   if (args.Length>0 && args[0]=="--tray") { File.AppendAllText("tray-requested.txt", "tray\\n"); return; }
+  File.WriteAllText("main-pid.txt", System.Diagnostics.Process.GetCurrentProcess().Id.ToString());
+  File.WriteAllLines("main-args.txt", args);
   if (LoadLibrary("librustdesk.dll")==IntPtr.Zero) Environment.Exit(2);
+  if (File.Exists("cold-start.txt")) System.Threading.Thread.Sleep(2000);
   Application.Run(new Fixture());
  }
  Fixture() { Text="TITLE"; Size=new Size(260,80); }
  protected override void OnShown(EventArgs e) {
-  base.OnShown(e); Hide(); File.WriteAllText("ready.txt", Handle.ToInt64().ToString());
+  base.OnShown(e);
+  if (!File.Exists("cold-start.txt")) Hide();
+  File.WriteAllText("ready.txt", Handle.ToInt64().ToString());
  }
  protected override void OnFormClosing(FormClosingEventArgs e) { e.Cancel=true; Hide(); }
 }'''.replace('TITLE', title), encoding='utf-8')
@@ -50,7 +55,7 @@ class Fixture : Form {
     files = [{'path': name, 'sha256': hashlib.sha256((client / name).read_bytes()).hexdigest()}
              for name in ('rustdesk.exe', 'librustdesk.dll')]
     (root / 'P2P-build.json').write_text(json.dumps({'version': '1.5.3-atb.p2p1', 'files': files}))
-    process = subprocess.Popen([str(client / 'rustdesk.exe'), '--no-server'], cwd=client)
+    process = subprocess.Popen([str(client / 'rustdesk.exe')], cwd=client)
     try:
         deadline = time.monotonic() + 15
         while not (client / 'ready.txt').exists() and time.monotonic() < deadline:
@@ -116,3 +121,20 @@ class Fixture : Form {
         if process.poll() is None:
             process.terminate()
         process.wait(timeout=10)
+
+    (client / 'cold-start.txt').touch()
+    (client / 'ready.txt').unlink()
+    (client / 'main-pid.txt').unlink()
+    try:
+        run = subprocess.run([powershell, '-NoProfile', '-ExecutionPolicy', 'Bypass',
+                              '-File', str(launcher)], capture_output=True, text=True, timeout=35)
+        assert run.returncode == 0, 'Cold client must start: ' + run.stderr
+        assert not json.loads(run.stdout)['resumed'], 'Launcher did not cold start the client'
+        assert not (client / 'main-args.txt').read_text().splitlines(), 'Cold startup must use native defaults'
+        assert (client / 'ready.txt').exists(), 'Launcher finished before the main window opened'
+        assert user32.IsWindowVisible(int((client / 'ready.txt').read_text()))
+        print(json.dumps({'case': 'cold-client-uses-native-defaults-and-opens-window', 'passed': True}))
+    finally:
+        if (client / 'main-pid.txt').exists():
+            fixture_pid = (client / 'main-pid.txt').read_text()
+            subprocess.run(['taskkill', '/PID', fixture_pid, '/F'], capture_output=True, check=True)

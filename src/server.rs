@@ -770,6 +770,23 @@ pub async fn start_server(is_server: bool, no_server: bool) {
                 #[cfg(feature = "hwcodec")]
                 #[cfg(any(target_os = "windows", target_os = "linux"))]
                 crate::ipc::client_get_hwcodec_config_thread(0);
+
+                #[cfg(all(windows, feature = "atb-udp-only"))]
+                if !no_server
+                    && !crate::platform::is_cur_exe_the_installed()
+                    && !crate::platform::is_self_service_running()
+                {
+                    // A portable window can start while the previous window still owns the pipe.
+                    while conn.next().await.is_ok() {}
+                    drop(conn);
+                    hbb_common::throttled_log!(
+                        Duration::from_secs(10),
+                        info,
+                        "Portable backend IPC closed; checking for a replacement"
+                    );
+                    hbb_common::sleep(1.).await;
+                    std::thread::spawn(|| start_server(false, false));
+                }
             }
             Err(err) => {
                 log::info!("server not started: {err:?}, no_server: {no_server}");
@@ -1036,10 +1053,71 @@ mod windows_gui_startup_tests {
             std::process::exit(CHILD_SUCCESS_EXIT_CODE);
         }
 
+        run_gui_startup_test("windows_gui_survives_ipc_bind_failure");
+    }
+
+    #[cfg(feature = "atb-udp-only")]
+    #[test]
+    fn portable_gui_recovers_after_backend_exits() {
+        use hbb_common::futures::StreamExt;
+
+        if std::env::var_os(CHILD_TEST).is_none() {
+            run_gui_startup_test("portable_gui_recovers_after_backend_exits");
+            return;
+        }
+        *hbb_common::config::APP_NAME.write().unwrap() =
+            format!("RustDesk-ipc-test-{}", std::process::id());
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let rendezvous = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+                Config::set_option(
+                    "custom-rendezvous-server".to_owned(),
+                    rendezvous.local_addr().unwrap().to_string(),
+                );
+                let mut old_listener = crate::ipc::new_listener("").await.unwrap();
+                std::thread::spawn(|| start_server(false, false));
+                let mut old_connection =
+                    crate::ipc::Connection::new(old_listener.next().await.unwrap().unwrap());
+                assert!(matches!(
+                    old_connection.next().await.unwrap(),
+                    Some(Data::SyncConfig(None))
+                ));
+                assert!(!crate::common::is_server_running());
+                drop(old_listener);
+                drop(old_connection);
+
+                let mut packet = [0; 2048];
+                let (len, peer) = rendezvous.recv_from(&mut packet).await.unwrap();
+                let request = hbb_common::rendezvous_proto::RendezvousMessage::parse_from_bytes(
+                    &packet[..len],
+                )
+                .unwrap();
+                assert!(request.has_register_pk());
+                assert!(crate::common::is_server_running());
+                assert_eq!(hbb_common::config::get_online_state(), 0);
+                let mut response = hbb_common::rendezvous_proto::RendezvousMessage::new();
+                response.set_register_pk_response(RegisterPkResponse::default());
+                rendezvous
+                    .send_to(&response.write_to_bytes().unwrap(), peer)
+                    .await
+                    .unwrap();
+
+                crate::ui_interface::start_option_status_sync();
+                while crate::ui_interface::get_connect_status().status_num != 1 {
+                    hbb_common::sleep(0.05).await;
+                }
+            });
+        std::process::exit(CHILD_SUCCESS_EXIT_CODE);
+    }
+
+    fn run_gui_startup_test(name: &str) {
         let mut child = Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "server::windows_gui_startup_tests::windows_gui_survives_ipc_bind_failure",
+                &format!("server::windows_gui_startup_tests::{name}"),
                 "--nocapture",
             ])
             .env(CHILD_TEST, "1")

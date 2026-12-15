@@ -19,11 +19,13 @@ def main():
     parser.add_argument('--package-sha256', required=True)
     parser.add_argument('--makensis', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--local-build', action='store_true', help='Build from uncommitted source for local use')
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
-    if subprocess.check_output(['git', 'status', '--porcelain'], cwd=root).strip():
+    if not args.local_build and subprocess.check_output(['git', 'status', '--porcelain'], cwd=root).strip():
         parser.error('Commit the public packaging source before building.')
-    revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+    revision = None if args.local_build else subprocess.check_output(
+        ['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
     package = args.package.resolve(strict=True)
     if digest(package) != args.package_sha256.lower():
         parser.error('Release ZIP does not match the expected SHA256.')
@@ -42,7 +44,8 @@ def main():
             parser.error('ZIP must contain only the complete public release package.')
         manifest = json.loads(archive.read(prefix + 'P2P-build.json'))
         assert manifest['version'] == version
-        assert {f['path'] for f in manifest['files']} == {f['path'] for f in reference['files']}
+        assert {f['path']: f['sha256'] for f in manifest['files']} == {
+            f['path']: f['sha256'] for f in reference['files']}
         for f in manifest['files']:
             assert hashlib.sha256(archive.read(prefix + 'client/' + f['path'])).hexdigest() == f['sha256']
         # The EXE carries the existing, already released core; no extra user files.
@@ -61,7 +64,7 @@ def main():
                 'runtimeSourceCommit': manifest['sourceCommit'],
                 'originalZipSha256': digest(package),
                 'launcherSha256': digest(payload / 'Start-ATB-RustDesk.ps1'),
-                'launcherRevision': 2,
+                'launcherRevision': 3,
             }, indent=2) + '\n', encoding='utf-8')
             subprocess.run([
                 str(args.makensis.resolve()), '/V2',

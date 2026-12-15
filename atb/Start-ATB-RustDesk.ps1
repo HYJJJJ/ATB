@@ -21,6 +21,8 @@ public static class AtbP2PWindow {
     [DllImport("user32.dll")]
     public static extern bool ShowWindowAsync(IntPtr window, int command);
     [DllImport("user32.dll")]
+    public static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")]
     public static extern bool SetForegroundWindow(IntPtr window);
 }
 '@
@@ -62,10 +64,11 @@ if ($CheckOnly) {
 }
 $rdResumed = $rdWindow -ne [IntPtr]::Zero
 if (!$rdResumed) {
-    $rdProcess = Start-Process -FilePath $rdExecutable -ArgumentList '--no-server' -WorkingDirectory $rdRuntime -PassThru
+    # Let the native client start its user-mode backend when no service is available.
+    $rdProcess = Start-Process -FilePath $rdExecutable -WorkingDirectory $rdRuntime -PassThru
 }
 $rdLoaded = $false
-$rdDeadline = [DateTime]::UtcNow.AddSeconds(15)
+$rdDeadline = [DateTime]::UtcNow.AddSeconds(30)
 while ([DateTime]::UtcNow -lt $rdDeadline) {
     $rdProcess.Refresh()
     if ($rdProcess.HasExited) {
@@ -81,6 +84,20 @@ if (!$rdLoaded) { throw 'Could not verify the ATB RustDesk DLL in the new proces
 if ($rdResumed) {
     [void][AtbP2PWindow]::ShowWindowAsync($rdWindow, 1)
     [void][AtbP2PWindow]::SetForegroundWindow($rdWindow)
+} else {
+    # A cold main window accepts native --connect dispatch after Flutter shows it.
+    do {
+        $rdProcess.Refresh()
+        if ($rdProcess.HasExited) {
+            throw ('ATB RustDesk exited before opening the main window. Exit code: ' + $rdProcess.ExitCode)
+        }
+        $rdWindow = $rdProcess.MainWindowHandle
+        if ($rdWindow -ne [IntPtr]::Zero -and [AtbP2PWindow]::IsWindowVisible($rdWindow)) { break }
+        Start-Sleep -Milliseconds 100
+    } while ([DateTime]::UtcNow -lt $rdDeadline)
+    if ($rdWindow -eq [IntPtr]::Zero -or ![AtbP2PWindow]::IsWindowVisible($rdWindow)) {
+        throw 'ATB RustDesk did not open its main window in time.'
+    }
 }
 # Native --tray has its own per-session singleton and does not install a service.
 Start-Process -FilePath $rdExecutable -ArgumentList '--tray' -WorkingDirectory $rdRuntime | Out-Null

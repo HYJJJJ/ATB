@@ -136,6 +136,7 @@ impl KcpStream {
         mut stop_receiver: oneshot::Receiver<()>,
     ) {
         let udp = udp_socket.clone();
+        let peer = udp.peer_addr().ok();
         tokio::spawn(async move {
             let mut buf = vec![0; 1500];
             // Socket errors are ICMP unreachable on a connected UDP socket — advisory, and
@@ -158,8 +159,9 @@ impl KcpStream {
                     }
                     result = udp.recv_from(&mut buf) => {
                         match result {
-                            Ok((size, _)) => {
-                                if size < std::mem::size_of::<KcpPacketHeader>() {
+                            Ok((size, addr)) => {
+                                // Datagrams already queued before UDP connect can have another source.
+                                if Some(addr) != peer || size < std::mem::size_of::<KcpPacketHeader>() {
                                     continue;
                                 }
                                 input
@@ -203,6 +205,48 @@ mod tests {
         a.connect(b.local_addr().unwrap()).await.unwrap();
         b.connect(a.local_addr().unwrap()).await.unwrap();
         (Arc::new(a), Arc::new(b))
+    }
+
+    #[tokio::test]
+    async fn udp_punch_uses_the_observed_port() {
+        for (loopback, wrong_controller_port) in [
+            ("127.0.0.1:0", true),
+            ("127.0.0.1:0", false),
+            ("[::1]:0", true),
+            ("[::1]:0", false),
+        ] {
+            let controller = Arc::new(UdpSocket::bind(loopback).await.unwrap());
+            let listener = Arc::new(UdpSocket::bind(loopback).await.unwrap());
+            let unused = UdpSocket::bind(loopback).await.unwrap();
+            let controller_addr = controller.local_addr().unwrap();
+            let listener_addr = listener.local_addr().unwrap();
+            let unused_addr = unused.local_addr().unwrap();
+            let (controller_candidate, listener_candidate) = if wrong_controller_port {
+                (unused_addr, listener_addr)
+            } else {
+                (controller_addr, unused_addr)
+            };
+            // A late rendezvous reply from the expected address must not consume the KCP SYN.
+            controller.send_to(&[0; 32], listener_addr).await.unwrap();
+
+            let (accepted, connected) = tokio::join!(
+                async {
+                    let syn = crate::punch_udp(&listener, controller_candidate, true)
+                        .await.expect("listener should receive a SYN");
+                    assert!(syn.is_some());
+                    assert_eq!(listener.peer_addr().unwrap(), controller_addr);
+                    KcpStream::accept(listener, Duration::from_secs(2), syn).await
+                },
+                async {
+                    crate::punch_udp(&controller, listener_candidate, false)
+                        .await.expect("controller should confirm the actual sending port");
+                    assert_eq!(controller.peer_addr().unwrap(), listener_addr);
+                    KcpStream::connect(controller, Duration::from_secs(2)).await
+                },
+            );
+            accepted.expect("accept over the confirmed UDP port");
+            connected.expect("connect over the confirmed UDP port");
+        }
     }
 
     async fn establish() -> ((KcpStream, Stream), (KcpStream, Stream)) {

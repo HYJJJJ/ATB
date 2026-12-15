@@ -2919,8 +2919,8 @@ fn punch_tid(packet: &[u8], tag: &[u8; 4]) -> Option<u64> {
 /// Returning is therefore a fact rather than a guess, which is what lets the caller stop instead
 /// of handing a dead socket to a transport whose only way to discover the truth is to time out.
 ///
-/// A datagram that is neither probe nor acknowledgement is returned rather than dropped: it means
-/// the peer finished first and is already speaking KCP, whose SYN is never retransmitted.
+/// Pass the listener's first KCP SYN through to KCP, which sends it only once. Ignore unrelated
+/// datagrams, including any queued replies to the rendezvous NAT test.
 ///
 /// Only the connector stops on its own acknowledgement, because only it has something to send
 /// next. An acknowledgement proves our probe came back, not that the peer's probe was answered -
@@ -2929,14 +2929,18 @@ fn punch_tid(packet: &[u8], tag: &[u8; 4]) -> Option<u64> {
 /// probe or answer was lost - the normal state of a hole that is still opening - kept probing an
 /// endpoint that works, until it timed out. So the listener stops on the peer's first real packet.
 pub async fn punch_udp(
-    socket: Arc<UdpSocket>,
+    socket: &UdpSocket,
+    peer: SocketAddr,
     listen: bool,
 ) -> ResultType<Option<bytes::BytesMut>> {
-    let tid = ((hbb_common::time_based_rand() as u64) << 32) | hbb_common::time_based_rand() as u64;
+    use kcp_sys::packet_def::{KcpPacket, KcpPacketHeader};
+
+    let tid = uuid::Uuid::new_v4().as_u128() as u64;
     let probe = punch_packet(&PUNCH_PROBE, tid);
     let mut data = [0u8; 1500];
-    // `connect` does not flush the receive queue, so the NAT test's extra replies are still in it.
-    while socket.try_recv(&mut data).is_ok() {}
+    // The rendezvous address can have a different NAT port from peer-to-peer traffic.
+    // Keep the socket unconnected until a reply proves where to pin it for KCP.
+    let mut observed_peer = None;
 
     let mut retry_interval = Duration::from_millis(20);
     const MAX_INTERVAL: Duration = Duration::from_millis(200);
@@ -2948,7 +2952,7 @@ pub async fn punch_udp(
     let mut probes_seen = 0u32;
     let mut acked = false;
     let mut recv_errors = 0u32;
-    socket.send(&probe).await.ok();
+    socket.send_to(&probe, peer).await.ok();
     probes_sent += 1;
     let tm = Instant::now();
     // Absolute instants, not relative sleeps: `select!` rebuilds every arm each iteration, so a
@@ -2964,12 +2968,16 @@ pub async fn punch_udp(
                 bail!("UDP punch is timed out, {probes_sent} probes sent, {probes_seen} probes received, acked: {acked}, {recv_errors} recv errors absorbed");
             }
             _ = tokio::time::sleep_until(next_probe) => {
-                socket.send(&probe).await.ok();
+                socket.send_to(&probe, peer).await.ok();
                 probes_sent += 1;
+                if let Some(addr) = observed_peer.filter(|addr| *addr != peer) {
+                    socket.send_to(&probe, addr).await.ok();
+                    probes_sent += 1;
+                }
                 retry_interval = std::cmp::min(retry_interval.mul_f64(1.5), MAX_INTERVAL);
                 next_probe = Instant::now() + retry_interval;
             }
-            res = socket.recv(&mut data) => match res {
+            res = socket.recv_from(&mut data) => match res {
                 Err(e) => {
                     // ICMP unreachable from the peer's NAT is expected while the hole forms and
                     // surfaces here as ConnectionReset/Refused; treat it as loss, MAX_TIME bounds
@@ -2980,28 +2988,38 @@ pub async fn punch_udp(
                     }
                     hbb_common::sleep(0.01).await;
                 }
-                Ok(n) => {
-                    let ack = punch_tid(&data[..n], &PUNCH_ACK);
-                    if ack == Some(tid) {
+                Ok((n, addr)) if addr.ip() == peer.ip() => {
+                    let data = &data[..n];
+                    if punch_tid(data, &PUNCH_ACK) == Some(tid) {
                         if !listen {
+                            socket.connect(addr).await?;
                             log::debug!(
-                                "UDP punch confirmed in {:?}, {probes_sent} probes sent, {probes_seen} received",
-                                tm.elapsed()
+                                "UDP punch confirmed in {:?}, {probes_sent} probes sent, {probes_seen} received, peer port changed: {}",
+                                tm.elapsed(), addr != peer
                             );
                             return Ok(None);
                         }
                         acked = true;
-                    } else if let Some(peer_tid) = punch_tid(&data[..n], &PUNCH_PROBE) {
+                        observed_peer = Some(addr);
+                    } else if let Some(peer_tid) = punch_tid(data, &PUNCH_PROBE) {
                         probes_seen += 1;
-                        socket.send(&punch_packet(&PUNCH_ACK, peer_tid)).await.ok();
-                    } else if ack.is_none() && n > 0 {
-                        log::debug!(
-                            "UDP punch confirmed by {n} bytes of peer data in {:?}, {probes_sent} probes sent",
-                            tm.elapsed()
-                        );
-                        return Ok(Some(bytes::BytesMut::from(&data[..n])));
+                        observed_peer = Some(addr);
+                        socket.send_to(&punch_packet(&PUNCH_ACK, peer_tid), addr).await.ok();
+                    } else if listen && (addr == peer || observed_peer == Some(addr))
+                        && n == std::mem::size_of::<KcpPacketHeader>()
+                    {
+                        let packet = KcpPacket::from(bytes::BytesMut::from(data));
+                        if packet.header().is_syn() && !packet.header().is_ack() {
+                            socket.connect(addr).await?;
+                            log::debug!(
+                                "UDP punch confirmed by KCP SYN in {:?}, {probes_sent} probes sent, peer port changed: {}",
+                                tm.elapsed(), addr != peer
+                            );
+                            return Ok(Some(packet.into()));
+                        }
                     }
                 }
+                Ok(_) => {}
             }
         }
     }
@@ -3183,7 +3201,6 @@ mod tests {
         let a = UdpSocket::bind("127.0.0.1:0").await.unwrap();
         let b = UdpSocket::bind("127.0.0.1:0").await.unwrap();
         let (a_addr, b_addr) = (a.local_addr().unwrap(), b.local_addr().unwrap());
-        a.connect(b_addr).await.unwrap();
         b.connect(a_addr).await.unwrap();
         // Empty datagrams answer no probe and match no return branch, so they only feed the loop.
         // Sent well past the punch deadline so a restarted timer would show up as a long run.
@@ -3197,7 +3214,7 @@ mod tests {
             }
         });
         let start = Instant::now();
-        let res = punch_udp(Arc::new(a), false).await;
+        let res = punch_udp(&a, b_addr, false).await;
         let elapsed = start.elapsed();
         flooder.abort();
         assert!(res.is_err(), "the punch should have timed out");

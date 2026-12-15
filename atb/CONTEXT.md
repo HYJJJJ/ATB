@@ -1,8 +1,22 @@
 # ATB RustDesk · 开发接续
 
+2026-12-15 修复 Windows UDP-only 便携版在新窗口启动后旧窗口挂起退出时，接收远控后台未接管的问题。复用后台的窗口持续监听原 IPC，断开后重新检查并沿用原有用户态后台启动逻辑。Windows 回归测试使用独立 IPC 和本机 UDP 注册服务器，验证旧后台退出后重新注册，收到注册回复才进入就绪。
+
+2026-12-15 处理 UDP-only 重连在收到 RDP? 后仍未得到 RDP! 的问题。UDP socket 在打洞期间保持未连接，允许向相同 IP 下实际观察到的端口回复和探测。控制端收到对应随机事务 ID 的确认后锁定端口，被控端将首个 KCP SYN 交给 KCP。Windows IPv4/IPv6 实际端口与登记端口不一致的回环回归、打洞期限及 UDP-only 的 TCP/中继禁用测试通过。ATB 发布补丁包含本次改动。公网复连需要实机确认。
+
 2026-12-01。该分支专门维护 ATB 的 RustDesk Windows 客户端。ATB 平台在同一 GitHub 仓库的 main 分支维护，两个产品单独打标签和发布。
 
 当前核心版本：1.5.3-atb.p2p1。上游95cca3f、hbb_common fae47e0、生成桥来源及工具链详见 BUILDING.md。公共库已完整放在libs/hbb_common，生成桥已加入源码，不依赖本机未公开文件。
+
+2026-12-10 增加可选构建功能 `atb-udp-only`。控制端只接受 UDP/KCP 数据通道，保留 ID 协商，UDP 失败时提示错误。带有效 UDP 候选的请求允许绕过基于 TCP 的对称 NAT 判断，保留代理和强制中继策略。常规构建使用原有行为。Windows 构建命令见 BUILDING.md。
+
+2026-12-11 复查仅 UDP 构建的控制端路径，KCP 握手使用正常连接超时，避免基于 TCP 的 NAT 分类将其缩短到一秒。控制端有明确代理或强制中继设置时返回连接错误，避免直接 UDP 绕过策略。Windows 依赖编译已使用 Ninja 1.13.2 和本机 Git 提供的 Perl 5.42.2 越过下载故障。
+
+2026-12-11 Windows UDP-only 候选版已构建，工具链为 Rust 1.90.0 MSVC、libclang 17.0.6、固定 vcpkg，release 配置使用 ThinLTO 和 8 个 codegen units。核心 DLL SHA256 `07a21c5b9c53469670b7112dec10d2b281bea422ac23f91ebf36591033a1b224`。复用 94 个已校验的 Windows 运行文件，346 个 DLL 导出对比和加载烟测通过。ATB 主项目 `exports/rustdesk/ATB-RustDesk-UDP-only-Windows-x64.exe` 使用独立 `1.5.3-atb.p2p1-udp-only` 展开目录，EXE SHA256 `2aa1c6a679d1d89d149e50cac376180fe5327ba186a928e7377ef1de0c49a325`。中文空格路径下 `/CHECKONLY`、95 项运行文件检查和 runner `--version` 通过。内置旧包和运行中的控制端未替换，实际两机公网连接待验收。
+
+Windows release 的 `atb_udp_only_tests`（3 项）和 `kcp_stream::tests`（2 项）通过，日志在主项目 `test-results/rustdesk-windows-udp-only/cargo-test.log`。
+
+2026-12-08 启动器修订 3 修正便携冷启动。旧版传入 `--no-server`，缺少已有 IPC 时一直等待，客户端无法向 ID 服务器注册。新版沿用 RustDesk 默认启动路径，并等待主窗口可见后再允许 ATB 派发连接命令。已有同路径窗口继续由原进程恢复。ATB 主仓库合并并发的打开和连接启动。此次本地构建重用原版 95 项运行文件，公开 launcher2 发行保留。修订 3 项目内置包使用 `package-one-click.py --local-build` 生成，元数据的 `packagingCommit` 为空并记录启动器 SHA256。
 
 2026-12-01启动器修订2已按用户“重新上传”要求正式发布：源码/打包提交8d9e7ac790379f548547cffe1bf19572a179e841，独立标签rustdesk-v1.5.3-atb.p2p1-launcher2，发布地址https://github.com/HYJJJJ/ATB/releases/tag/rustdesk-v1.5.3-atb.p2p1-launcher2。五项公开资产为EXE、程序ZIP、同提交完整source.zip、SHA256SUMS.txt和release-manifest.json；EXE 23,440,352字节/SHA256 5a571ff2e0420e1837fae30203cd969f63319e94cf42b30f5d2a7e9a19d9ebd5。正式EXE中文空格路径/CHECKONLY、95项运行文件/原版一致性、DLL同步烟测、版本及1165项源码Git blob校验通过，三项恢复及四项包校验重新通过。发布前草稿和发布后GitHub五资产大小/摘要、分支及标签提交均核对，主项目证据test-results/rustdesk-client-build/{launcher2-release-validation,github-launcher2-draft,github-launcher2-published}.json。旧发行/旧标签保留，平台latest仍v0.8.0。实际另一台控制端托盘点击/公网媒体验收未重做；现用远控、服务、配置、服务器未动。后续本段接续文档提交不改变发行资产对应的8d9e7ac。
 

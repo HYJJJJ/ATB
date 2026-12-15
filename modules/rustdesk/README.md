@@ -24,7 +24,7 @@ RustDesk 1.5.3 官方源码 `src/common.rs` 的 `test_nat_type_` 从 ID 服务�
 
 ## Windows 桌面
 
-适配通过 `atbDesktop.invokeModule('rustdesk', action, options)` 提供 `status`、`open`、`connect`。核心负责受信窗口、主 frame 与来源校验。内置 Windows 客户端 `1.5.3-atb.p2p1-udp-only` 使用 launcher3，在当前用户 LocalAppData 的独立目录展开并校验运行文件，读取现有用户配置。冷启动走 RustDesk 原生流程，有需要时会启动用户态后台组件。并发的「打开客户端」和「连接设备」共用一次启动，连接命令在主窗口打开后交给客户端。ID 注册和设备在线状态由 RustDesk 客户端显示。
+适配通过 `atbDesktop.invokeModule('rustdesk', action, options)` 提供 `status`、`open`、`connect`。核心负责受信窗口、主 frame 与来源校验。内置 Windows 客户端 `1.5.3-atb.p2p1-udp-only-r3` 使用 launcher3，在当前用户 LocalAppData 的独立目录展开并校验运行文件，读取现有用户配置。冷启动走 RustDesk 原生流程，有需要时会启动用户态后台组件。便携版复用的旧后台断开后，会重新检查并在需要时接管接收远控。并发的「打开客户端」和「连接设备」共用一次启动，连接命令在主窗口打开后交给客户端。ID 注册和设备在线状态由 RustDesk 客户端显示。
 
 ATB 的「打开客户端」优先恢复当前桌面已有的 RustDesk 主窗口，适用于托盘隐藏、最小化或从其他路径运行的客户端。仅在找不到主窗口时进入启动流程。
 
@@ -72,7 +72,7 @@ Windows 权限不足时，仅固定的服务启动操作通过系统 UAC 请求�
 
 `deploy/client-udp-only-1.5.3.patch.txt` 以 ATB RustDesk 源码提交 `9bf4fe809e8b7dbee512edabdbf9fd0554ef4646` 为基线。Windows 构建使用 Cargo 功能 `flutter,hwcodec,vram,atb-udp-only`。通过设备 ID 发起会话时，尝试 IPv4 和 IPv6 的 UDP/KCP 直连，保留设备注册与连接协商所需的 TCP 信令。UDP 失败时直接报错，禁用 TCP 直连和中继回退。KCP 握手使用完整的连接超时，代理和强制中继设置会报告冲突。旧被控端可能仍根据自身 TCP NAT 分类跳过 IPv4 UDP。
 
-独立测试版 `exports/rustdesk/ATB-RustDesk-UDP-only-Windows-x64.exe` 已于 2026-12-11 实测通过 Windows 到 Windows 的 IPv4 UDP/KCP 直连。ATB 内置同一个 EXE。该构建还通过 3 项 TCP 打洞与中继拦截测试、2 项 UDP/KCP 回环测试、DLL 加载、346 个导出符号对比、版本查询及 95 个运行文件的独立展开校验。
+修订 2 在打洞确认后才固定 KCP 的 UDP 对端端口，可向同一 IP 下实际收到探测的端口回应。回归测试覆盖 IPv4 和 IPv6 两端分别出现端口变化、KCP 会话建立及打洞超时。2026-12-11 的 Windows IPv4 公网直连记录来自上一修订。
 
 本机exports下有独立便携测试包，未包含于平台发行版或更改安装程序。`deploy/Start-P2P-Test.ps1`与便携包manifest配套，验证文件/新进程DLL，遇现有窗口拒绝而不强杀；`-CheckOnly`仅校验。`deploy/Inspect-P2P.ps1`读取选定客户端目录的摘要和当前用户脱敏日志，支持Windows PowerShell5.1。具体版本/来源/验证/待办见`docs/2026-12-01-udp-p2p-design.md`。
 
@@ -80,7 +80,7 @@ Windows 权限不足时，仅固定的服务启动操作通过系统 UAC 请求�
 
 正式发行提供两个独立的 UDP-only 客户端，分别是 Windows x64 EXE 和 Linux x86_64 DEB。独立客户端的默认 ID 服务器、中继服务器和公钥使用发布时的连接配置。Linux 构建复用官方 1.5.3 的 Flutter 运行文件并编译启用 `atb-udp-only` 的 Rust 核心。ATB 桌面通过仓库根目录的一键脚本启动。
 
-Linux x86_64 DEB 以 glibc 2.31 为兼容基线。从下载目录运行 `sudo apt install ./ATB-RustDesk-1.5.3-atb.p2p1-udp-only-Linux-x64.deb`，随后在应用菜单打开 RustDesk。安装包可升级较早版本的官方或 ATB RustDesk DEB，并读取已有用户设置。打包与配置变量见 [发布 RustDesk](../../docs/RELEASING.md)。
+Linux x86_64 DEB 以 glibc 2.31 为兼容基线。从下载目录运行 `sudo apt install ./ATB-RustDesk-1.5.3-atb.p2p1-udp-only-r2-Linux-x64.deb`，随后在应用菜单打开 RustDesk。安装包可升级较早版本的官方或 ATB RustDesk DEB，并读取已有用户设置。打包与配置变量见 [发布 RustDesk](../../docs/RELEASING.md)。
 
 ## 官方参考
 

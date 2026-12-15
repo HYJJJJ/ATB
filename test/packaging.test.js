@@ -73,7 +73,7 @@ test('release manifest requires both standalone UDP-only packages and lists only
   const rustDesk = (await import('../modules/rustdesk/desktop/client-release.cjs')).default;
   const version = rustDesk.bundledVersion;
   const sourceCommit = 'a'.repeat(40);
-  const files = [`ATB-RustDesk-${version}-Windows-x64.exe`, `ATB-RustDesk-${version}-Linux-x64.deb`];
+  const files = [`ATB-RustDesk-${version}-Windows-x64.exe`, `ATB-RustDesk-${rustDesk.linuxBundledVersion}-Linux-x64.deb`];
   await writeFile(path.join(directory, files[0]), 'RustDesk Windows fixture');
   await assert.rejects(createManifest(directory, { sourceCommit }), /ENOENT/);
   await writeFile(path.join(directory, files[1]), 'RustDesk Linux fixture');

@@ -14,7 +14,7 @@ python3 "$tools/client_profile.py"
 mkdir -p "$1" "$2"
 work="$(realpath "$1")"
 output="$(realpath "$2")"
-version='1.5.3-atb.p2p1-udp-only'
+version='1.5.3-atb.p2p1-udp-only-r2'
 source_commit='9bf4fe809e8b7dbee512edabdbf9fd0554ef4646'
 vcpkg_commit='9e593bb18ea69cc5095e012465dcd675a822ed0d'
 runtime_sha='81096d2f65fd43352540c351bca15bb0712a2a6f9efa4c95e9fff25cb97b3b81'
@@ -30,19 +30,21 @@ if [[ "$(git -C "$work/source" rev-parse HEAD)" != "$source_commit" ]]; then
   exit 1
 fi
 udp_patch="$tools/../deploy/client-udp-only-1.5.3.patch.txt"
-if ! git -C "$work/source" apply --reverse --check "$udp_patch" 2>/dev/null; then
-  git -C "$work/source" apply "$udp_patch"
-fi
-# Re-create the file from the pinned source so that build retries are idempotent.
-git -C "$work/source" show HEAD:src/common.rs | python3 -c '
+# Refresh the files this build owns so a reused build directory can pick up a new patch.
+while IFS= read -r file; do
+  git -C "$work/source" show "HEAD:$file" > "$work/source/$file"
+done < <(git -C "$work/source" apply --numstat "$udp_patch" | cut -f3)
+git -C "$work/source" apply "$udp_patch"
+python3 -c '
 from pathlib import Path
 import sys
-source = sys.stdin.read()
+path = Path(sys.argv[2])
+source = path.read_text()
 anchor = "pub fn load_custom_client() {\n"
 if source.count(anchor) != 1:
     sys.exit("RustDesk client settings initialization changed")
 defaults = Path(sys.argv[1]).read_text()
-Path(sys.argv[2]).write_text(source.replace(anchor, anchor + defaults, 1))
+path.write_text(source.replace(anchor, anchor + defaults, 1))
 ' "$tools/linux-client-defaults.txt" "$work/source/src/common.rs"
 git -C "$work/source" show HEAD:src/platform/gtk_sudo.rs > "$work/source/src/platform/gtk_sudo.rs"
 git -C "$work/source" apply "$tools/linux-sudo-prompt.patch.txt"

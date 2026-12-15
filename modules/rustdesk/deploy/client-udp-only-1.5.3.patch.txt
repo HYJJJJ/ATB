@@ -11,7 +11,7 @@ index f7c897b..be36b74 100644
  hwcodec = ["scrap/hwcodec"]
  vram = ["scrap/vram"]
 diff --git a/src/client.rs b/src/client.rs
-index 59f6c20..5be791b 100644
+index 59f6c20..4ff9cfc 100644
 --- a/src/client.rs
 +++ b/src/client.rs
 @@ -355,16 +355,20 @@ fn request_allows_tcp_punch(webrtc_sdp_offer: &str) -> bool {
@@ -107,17 +107,18 @@ index 59f6c20..5be791b 100644
                  Self::UDP_NAT_TEST_GRACE
              } else {
                  rtt / 2
-@@ -926,6 +940,9 @@ impl Client {
+@@ -926,6 +940,10 @@ impl Client {
              .map(|(socket, addr)| (Some(socket), Some(addr)))
              .unwrap_or((None, None));
          let udp_nat_port = udp.1.map(|x| *x.lock().unwrap()).unwrap_or(0);
++        let mut udp_candidates = (None, None);
 +        if ATB_UDP_ONLY && udp_nat_port == 0 && ipv6.1.is_none() {
 +            bail!(NO_UDP_PATH);
 +        }
          let webrtc_sdp_offer = webrtc_offerer
              .as_ref()
              .and_then(|g| g.stream())
-@@ -957,7 +974,12 @@ impl Client {
+@@ -957,7 +975,12 @@ impl Client {
          msg_out.set_punch_hole_request(PunchHoleRequest {
              id: peer.to_owned(),
              token: token.to_owned(),
@@ -131,7 +132,57 @@ index 59f6c20..5be791b 100644
              licence_key: key.to_owned(),
              conn_type: conn_type.into(),
              version: crate::VERSION.to_owned(),
-@@ -1076,6 +1098,23 @@ impl Client {
+@@ -1032,22 +1055,13 @@ impl Client {
+                             feedback = ph.feedback;
+                             webrtc_sdp_answer = ph.webrtc_sdp_answer;
+                             let s = udp.0.take();
+-                            if udp_nat_port > 0 && ph.is_udp && s.is_some() {
+-                                if let Some(s) = s {
+-                                    allow_err!(s.connect(peer_addr).await);
+-                                    udp.0 = Some(s);
+-                                }
+-                            }
+-                            let s = ipv6.0.take();
+-                            if !ph.socket_addr_v6.is_empty() && s.is_some() {
++                            let udp_socket = s.filter(|_| udp_nat_port > 0 && ph.is_udp)
++                                .map(|socket| (socket, peer_addr));
++                            let ipv6_socket = ipv6.0.take().and_then(|socket| {
+                                 let addr = AddrMangle::decode(&ph.socket_addr_v6);
+-                                if addr.port() > 0 {
+-                                    if let Some(s) = s {
+-                                        allow_err!(s.connect(addr).await);
+-                                        ipv6.0 = Some(s);
+-                                    }
+-                                }
+-                            }
++                                (addr.port() > 0).then_some((socket, addr))
++                            });
++                            udp_candidates = (udp_socket, ipv6_socket);
+                             log::info!("{} Hole Punched {} = {}", punch_type, peer, peer_addr);
+                             break 'punch_attempts;
+                         }
+@@ -1063,19 +1077,34 @@ impl Client {
+                         if let Some(s) = ipv6.0 {
+                             let addr = AddrMangle::decode(&rr.socket_addr_v6);
+                             if addr.port() > 0 {
+-                                if s.connect(addr).await.is_ok() {
+-                                    connect_futures.push(
+-                                        async move {
+-                                            let (conn, kcp, typ) =
+-                                                udp_nat_connect(s, "IPv6", CONNECT_TIMEOUT).await?;
+-                                            Ok((conn, kcp, typ, true))
+-                                        }
+-                                        .boxed(),
+-                                    );
+-                                }
++                                connect_futures.push(
++                                    async move {
++                                        let (conn, kcp, typ) =
++                                            udp_nat_connect(s, addr, "IPv6", CONNECT_TIMEOUT).await?;
++                                        Ok((conn, kcp, typ, true))
++                                    }
++                                    .boxed(),
++                                );
                              }
                          }
                          signed_id_pk = rr.pk().into();
@@ -155,7 +206,29 @@ index 59f6c20..5be791b 100644
                          let mut webrtc_bridge_stop = None;
                          let mut webrtc_for_connect = None;
                          if !rr.webrtc_sdp_answer.is_empty() {
-@@ -1445,7 +1484,10 @@ impl Client {
+@@ -1396,8 +1425,8 @@ impl Client {
+                 &token,
+                 conn_type,
+                 interface,
+-                udp.0,
+-                ipv6.0,
++                udp_candidates.0,
++                udp_candidates.1,
+                 webrtc_for_connect,
+                 webrtc_bridge_stop,
+                 allow_tcp_punch,
+@@ -1425,8 +1454,8 @@ impl Client {
+         token: &str,
+         conn_type: ConnType,
+         interface: impl Interface,
+-        udp_socket_nat: Option<Arc<UdpSocket>>,
+-        udp_socket_v6: Option<Arc<UdpSocket>>,
++        udp_socket_nat: Option<(Arc<UdpSocket>, SocketAddr)>,
++        udp_socket_v6: Option<(Arc<UdpSocket>, SocketAddr)>,
+         webrtc_offerer: Option<WebRTCStream>,
+         webrtc_bridge_stop: Option<oneshot::Sender<()>>,
+         allow_tcp_punch: bool,
+@@ -1445,7 +1474,10 @@ impl Client {
          let direct_failures = interface.get_lch().read().unwrap().direct_failures;
          let mut connect_timeout = 0;
          const MIN: u64 = 1000;
@@ -167,7 +240,33 @@ index 59f6c20..5be791b 100644
              connect_timeout = MIN;
          } else {
              if relay_server.is_empty() {
-@@ -1564,6 +1606,12 @@ impl Client {
+@@ -1490,21 +1522,21 @@ impl Client {
+                 .boxed(),
+             );
+         }
+-        if let Some(udp_socket_nat) = udp_socket_nat {
++        if let Some((udp_socket_nat, addr)) = udp_socket_nat {
+             direct_futures.push(
+                 async move {
+                     let (conn, kcp, typ) =
+-                        udp_nat_connect(udp_socket_nat, "UDP", connect_timeout).await?;
++                        udp_nat_connect(udp_socket_nat, addr, "UDP", connect_timeout).await?;
+                     Ok((conn, kcp, typ, true))
+                 }
+                 .boxed(),
+             );
+         }
+-        if let Some(udp_socket_v6) = udp_socket_v6 {
++        if let Some((udp_socket_v6, addr)) = udp_socket_v6 {
+             direct_futures.push(
+                 async move {
+                     let (conn, kcp, typ) =
+-                        udp_nat_connect(udp_socket_v6, "IPv6", connect_timeout).await?;
++                        udp_nat_connect(udp_socket_v6, addr, "IPv6", connect_timeout).await?;
+                     Ok((conn, kcp, typ, true))
+                 }
+                 .boxed(),
+@@ -1564,6 +1596,12 @@ impl Client {
          // the relay requirement, and under ws-forced relay a direct full-ICE connection is the
          // preferred outcome, not a violation.
          if (interface.is_force_relay() && typ != "WebRTC") || conn.is_err() {
@@ -180,7 +279,7 @@ index 59f6c20..5be791b 100644
              if !relay_server.is_empty() {
                  let switch_code = interface.get_switch_code();
                  conn = Self::request_relay(
-@@ -1811,6 +1859,9 @@ impl Client {
+@@ -1811,6 +1849,9 @@ impl Client {
          conn_type: ConnType,
          switch_code: &str,
      ) -> ResultType<Stream> {
@@ -190,7 +289,7 @@ index 59f6c20..5be791b 100644
          let mut succeed = false;
          let mut uuid = "".to_owned();
          let mut ipv4 = true;
-@@ -1874,6 +1925,9 @@ impl Client {
+@@ -1874,6 +1915,9 @@ impl Client {
          conn_type: ConnType,
          ipv4: bool,
      ) -> ResultType<Stream> {
@@ -200,7 +299,24 @@ index 59f6c20..5be791b 100644
          crate::common::check_relay_uuid(&uuid)?;
          // The proxy's address family does not constrain the relay target.
          let relay_server = check_port(relay_server, RELAY_PORT);
-@@ -5604,6 +5658,52 @@ async fn udp_nat_connect(
+@@ -5586,13 +5630,14 @@ async fn test_udp_uat(
+ #[inline]
+ async fn udp_nat_connect(
+     socket: Arc<UdpSocket>,
++    peer: SocketAddr,
+     typ: &'static str,
+     ms_timeout: u64,
+ ) -> ResultType<(Stream, Option<KcpStream>, &'static str)> {
+-    crate::punch_udp(socket.clone(), false)
++    crate::punch_udp(&socket, peer, false)
+         .await
+         .map_err(|err| {
+-            log::debug!("{err}");
++            log::debug!("{typ}: {err}");
+             anyhow!(err)
+         })?;
+     let res = KcpStream::connect(socket, Duration::from_millis(ms_timeout))
+@@ -5604,6 +5649,52 @@ async fn udp_nat_connect(
      Ok((res.1, Some(res.0), typ))
  }
  
@@ -253,8 +369,216 @@ index 59f6c20..5be791b 100644
  #[cfg(test)]
  mod webrtc_race_tests {
      use super::race_transports_prefer_webrtc;
+diff --git a/src/common.rs b/src/common.rs
+index 4bc5bc2..3fb4c29 100644
+--- a/src/common.rs
++++ b/src/common.rs
+@@ -2919,8 +2919,8 @@ fn punch_tid(packet: &[u8], tag: &[u8; 4]) -> Option<u64> {
+ /// Returning is therefore a fact rather than a guess, which is what lets the caller stop instead
+ /// of handing a dead socket to a transport whose only way to discover the truth is to time out.
+ ///
+-/// A datagram that is neither probe nor acknowledgement is returned rather than dropped: it means
+-/// the peer finished first and is already speaking KCP, whose SYN is never retransmitted.
++/// Pass the listener's first KCP SYN through to KCP, which sends it only once. Ignore unrelated
++/// datagrams, including any queued replies to the rendezvous NAT test.
+ ///
+ /// Only the connector stops on its own acknowledgement, because only it has something to send
+ /// next. An acknowledgement proves our probe came back, not that the peer's probe was answered -
+@@ -2929,14 +2929,18 @@ fn punch_tid(packet: &[u8], tag: &[u8; 4]) -> Option<u64> {
+ /// probe or answer was lost - the normal state of a hole that is still opening - kept probing an
+ /// endpoint that works, until it timed out. So the listener stops on the peer's first real packet.
+ pub async fn punch_udp(
+-    socket: Arc<UdpSocket>,
++    socket: &UdpSocket,
++    peer: SocketAddr,
+     listen: bool,
+ ) -> ResultType<Option<bytes::BytesMut>> {
+-    let tid = ((hbb_common::time_based_rand() as u64) << 32) | hbb_common::time_based_rand() as u64;
++    use kcp_sys::packet_def::{KcpPacket, KcpPacketHeader};
++
++    let tid = uuid::Uuid::new_v4().as_u128() as u64;
+     let probe = punch_packet(&PUNCH_PROBE, tid);
+     let mut data = [0u8; 1500];
+-    // `connect` does not flush the receive queue, so the NAT test's extra replies are still in it.
+-    while socket.try_recv(&mut data).is_ok() {}
++    // The rendezvous address can have a different NAT port from peer-to-peer traffic.
++    // Keep the socket unconnected until a reply proves where to pin it for KCP.
++    let mut observed_peer = None;
+ 
+     let mut retry_interval = Duration::from_millis(20);
+     const MAX_INTERVAL: Duration = Duration::from_millis(200);
+@@ -2948,7 +2952,7 @@ pub async fn punch_udp(
+     let mut probes_seen = 0u32;
+     let mut acked = false;
+     let mut recv_errors = 0u32;
+-    socket.send(&probe).await.ok();
++    socket.send_to(&probe, peer).await.ok();
+     probes_sent += 1;
+     let tm = Instant::now();
+     // Absolute instants, not relative sleeps: `select!` rebuilds every arm each iteration, so a
+@@ -2964,12 +2968,16 @@ pub async fn punch_udp(
+                 bail!("UDP punch is timed out, {probes_sent} probes sent, {probes_seen} probes received, acked: {acked}, {recv_errors} recv errors absorbed");
+             }
+             _ = tokio::time::sleep_until(next_probe) => {
+-                socket.send(&probe).await.ok();
++                socket.send_to(&probe, peer).await.ok();
+                 probes_sent += 1;
++                if let Some(addr) = observed_peer.filter(|addr| *addr != peer) {
++                    socket.send_to(&probe, addr).await.ok();
++                    probes_sent += 1;
++                }
+                 retry_interval = std::cmp::min(retry_interval.mul_f64(1.5), MAX_INTERVAL);
+                 next_probe = Instant::now() + retry_interval;
+             }
+-            res = socket.recv(&mut data) => match res {
++            res = socket.recv_from(&mut data) => match res {
+                 Err(e) => {
+                     // ICMP unreachable from the peer's NAT is expected while the hole forms and
+                     // surfaces here as ConnectionReset/Refused; treat it as loss, MAX_TIME bounds
+@@ -2980,28 +2988,38 @@ pub async fn punch_udp(
+                     }
+                     hbb_common::sleep(0.01).await;
+                 }
+-                Ok(n) => {
+-                    let ack = punch_tid(&data[..n], &PUNCH_ACK);
+-                    if ack == Some(tid) {
++                Ok((n, addr)) if addr.ip() == peer.ip() => {
++                    let data = &data[..n];
++                    if punch_tid(data, &PUNCH_ACK) == Some(tid) {
+                         if !listen {
++                            socket.connect(addr).await?;
+                             log::debug!(
+-                                "UDP punch confirmed in {:?}, {probes_sent} probes sent, {probes_seen} received",
+-                                tm.elapsed()
++                                "UDP punch confirmed in {:?}, {probes_sent} probes sent, {probes_seen} received, peer port changed: {}",
++                                tm.elapsed(), addr != peer
+                             );
+                             return Ok(None);
+                         }
+                         acked = true;
+-                    } else if let Some(peer_tid) = punch_tid(&data[..n], &PUNCH_PROBE) {
++                        observed_peer = Some(addr);
++                    } else if let Some(peer_tid) = punch_tid(data, &PUNCH_PROBE) {
+                         probes_seen += 1;
+-                        socket.send(&punch_packet(&PUNCH_ACK, peer_tid)).await.ok();
+-                    } else if ack.is_none() && n > 0 {
+-                        log::debug!(
+-                            "UDP punch confirmed by {n} bytes of peer data in {:?}, {probes_sent} probes sent",
+-                            tm.elapsed()
+-                        );
+-                        return Ok(Some(bytes::BytesMut::from(&data[..n])));
++                        observed_peer = Some(addr);
++                        socket.send_to(&punch_packet(&PUNCH_ACK, peer_tid), addr).await.ok();
++                    } else if listen && (addr == peer || observed_peer == Some(addr))
++                        && n == std::mem::size_of::<KcpPacketHeader>()
++                    {
++                        let packet = KcpPacket::from(bytes::BytesMut::from(data));
++                        if packet.header().is_syn() && !packet.header().is_ack() {
++                            socket.connect(addr).await?;
++                            log::debug!(
++                                "UDP punch confirmed by KCP SYN in {:?}, {probes_sent} probes sent, peer port changed: {}",
++                                tm.elapsed(), addr != peer
++                            );
++                            return Ok(Some(packet.into()));
++                        }
+                     }
+                 }
++                Ok(_) => {}
+             }
+         }
+     }
+@@ -3183,7 +3201,6 @@ mod tests {
+         let a = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+         let b = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+         let (a_addr, b_addr) = (a.local_addr().unwrap(), b.local_addr().unwrap());
+-        a.connect(b_addr).await.unwrap();
+         b.connect(a_addr).await.unwrap();
+         // Empty datagrams answer no probe and match no return branch, so they only feed the loop.
+         // Sent well past the punch deadline so a restarted timer would show up as a long run.
+@@ -3197,7 +3214,7 @@ mod tests {
+             }
+         });
+         let start = Instant::now();
+-        let res = punch_udp(Arc::new(a), false).await;
++        let res = punch_udp(&a, b_addr, false).await;
+         let elapsed = start.elapsed();
+         flooder.abort();
+         assert!(res.is_err(), "the punch should have timed out");
+diff --git a/src/kcp_stream.rs b/src/kcp_stream.rs
+index 1c69c1f..d9f7a32 100644
+--- a/src/kcp_stream.rs
++++ b/src/kcp_stream.rs
+@@ -136,6 +136,7 @@ impl KcpStream {
+         mut stop_receiver: oneshot::Receiver<()>,
+     ) {
+         let udp = udp_socket.clone();
++        let peer = udp.peer_addr().ok();
+         tokio::spawn(async move {
+             let mut buf = vec![0; 1500];
+             // Socket errors are ICMP unreachable on a connected UDP socket — advisory, and
+@@ -158,8 +159,9 @@ impl KcpStream {
+                     }
+                     result = udp.recv_from(&mut buf) => {
+                         match result {
+-                            Ok((size, _)) => {
+-                                if size < std::mem::size_of::<KcpPacketHeader>() {
++                            Ok((size, addr)) => {
++                                // Datagrams already queued before UDP connect can have another source.
++                                if Some(addr) != peer || size < std::mem::size_of::<KcpPacketHeader>() {
+                                     continue;
+                                 }
+                                 input
+@@ -205,6 +207,48 @@ mod tests {
+         (Arc::new(a), Arc::new(b))
+     }
+ 
++    #[tokio::test]
++    async fn udp_punch_uses_the_observed_port() {
++        for (loopback, wrong_controller_port) in [
++            ("127.0.0.1:0", true),
++            ("127.0.0.1:0", false),
++            ("[::1]:0", true),
++            ("[::1]:0", false),
++        ] {
++            let controller = Arc::new(UdpSocket::bind(loopback).await.unwrap());
++            let listener = Arc::new(UdpSocket::bind(loopback).await.unwrap());
++            let unused = UdpSocket::bind(loopback).await.unwrap();
++            let controller_addr = controller.local_addr().unwrap();
++            let listener_addr = listener.local_addr().unwrap();
++            let unused_addr = unused.local_addr().unwrap();
++            let (controller_candidate, listener_candidate) = if wrong_controller_port {
++                (unused_addr, listener_addr)
++            } else {
++                (controller_addr, unused_addr)
++            };
++            // A late rendezvous reply from the expected address must not consume the KCP SYN.
++            controller.send_to(&[0; 32], listener_addr).await.unwrap();
++
++            let (accepted, connected) = tokio::join!(
++                async {
++                    let syn = crate::punch_udp(&listener, controller_candidate, true)
++                        .await.expect("listener should receive a SYN");
++                    assert!(syn.is_some());
++                    assert_eq!(listener.peer_addr().unwrap(), controller_addr);
++                    KcpStream::accept(listener, Duration::from_secs(2), syn).await
++                },
++                async {
++                    crate::punch_udp(&controller, listener_candidate, false)
++                        .await.expect("controller should confirm the actual sending port");
++                    assert_eq!(controller.peer_addr().unwrap(), listener_addr);
++                    KcpStream::connect(controller, Duration::from_secs(2)).await
++                },
++            );
++            accepted.expect("accept over the confirmed UDP port");
++            connected.expect("connect over the confirmed UDP port");
++        }
++    }
++
+     async fn establish() -> ((KcpStream, Stream), (KcpStream, Stream)) {
+         let (a, b) = connected_pair().await;
+         let (accept_res, connect_res) = tokio::join!(
 diff --git a/src/rendezvous_mediator.rs b/src/rendezvous_mediator.rs
-index 7e7ea5f..7c12d35 100644
+index 7e7ea5f..830d624 100644
 --- a/src/rendezvous_mediator.rs
 +++ b/src/rendezvous_mediator.rs
 @@ -1133,8 +1133,11 @@ impl RendezvousMediator {
@@ -271,3 +595,114 @@ index 7e7ea5f..7c12d35 100644
              || relay
              || (config::is_disable_tcp_listen() && ph.udp_port <= 0);
          let punch_udp = !relay_v4 && ph.udp_port > 0;
+@@ -1532,8 +1535,7 @@ async fn udp_nat_listen(
+     let tm = Instant::now();
+     let socket_cloned = socket.clone();
+     let func = async {
+-        socket.connect(peer_addr).await?;
+-        let init_packet = crate::punch_udp(socket.clone(), true).await?;
++        let init_packet = crate::punch_udp(&socket, peer_addr, true).await?;
+         let stream = crate::kcp_stream::KcpStream::accept(
+             socket,
+             Duration::from_millis(CONNECT_TIMEOUT as _),
+diff --git a/src/server.rs b/src/server.rs
+index a88e33a..46ab570 100644
+--- a/src/server.rs
++++ b/src/server.rs
+@@ -770,6 +770,23 @@ pub async fn start_server(is_server: bool, no_server: bool) {
+                 #[cfg(feature = "hwcodec")]
+                 #[cfg(any(target_os = "windows", target_os = "linux"))]
+                 crate::ipc::client_get_hwcodec_config_thread(0);
++
++                #[cfg(all(windows, feature = "atb-udp-only"))]
++                if !no_server
++                    && !crate::platform::is_cur_exe_the_installed()
++                    && !crate::platform::is_self_service_running()
++                {
++                    // A portable window can start while the previous window still owns the pipe.
++                    while conn.next().await.is_ok() {}
++                    drop(conn);
++                    hbb_common::throttled_log!(
++                        Duration::from_secs(10),
++                        info,
++                        "Portable backend IPC closed; checking for a replacement"
++                    );
++                    hbb_common::sleep(1.).await;
++                    std::thread::spawn(|| start_server(false, false));
++                }
+             }
+             Err(err) => {
+                 log::info!("server not started: {err:?}, no_server: {no_server}");
+@@ -1036,10 +1053,71 @@ mod windows_gui_startup_tests {
+             std::process::exit(CHILD_SUCCESS_EXIT_CODE);
+         }
+ 
++        run_gui_startup_test("windows_gui_survives_ipc_bind_failure");
++    }
++
++    #[cfg(feature = "atb-udp-only")]
++    #[test]
++    fn portable_gui_recovers_after_backend_exits() {
++        use hbb_common::futures::StreamExt;
++
++        if std::env::var_os(CHILD_TEST).is_none() {
++            run_gui_startup_test("portable_gui_recovers_after_backend_exits");
++            return;
++        }
++        *hbb_common::config::APP_NAME.write().unwrap() =
++            format!("RustDesk-ipc-test-{}", std::process::id());
++        tokio::runtime::Builder::new_current_thread()
++            .enable_all()
++            .build()
++            .unwrap()
++            .block_on(async {
++                let rendezvous = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
++                Config::set_option(
++                    "custom-rendezvous-server".to_owned(),
++                    rendezvous.local_addr().unwrap().to_string(),
++                );
++                let mut old_listener = crate::ipc::new_listener("").await.unwrap();
++                std::thread::spawn(|| start_server(false, false));
++                let mut old_connection =
++                    crate::ipc::Connection::new(old_listener.next().await.unwrap().unwrap());
++                assert!(matches!(
++                    old_connection.next().await.unwrap(),
++                    Some(Data::SyncConfig(None))
++                ));
++                assert!(!crate::common::is_server_running());
++                drop(old_listener);
++                drop(old_connection);
++
++                let mut packet = [0; 2048];
++                let (len, peer) = rendezvous.recv_from(&mut packet).await.unwrap();
++                let request = hbb_common::rendezvous_proto::RendezvousMessage::parse_from_bytes(
++                    &packet[..len],
++                )
++                .unwrap();
++                assert!(request.has_register_pk());
++                assert!(crate::common::is_server_running());
++                assert_eq!(hbb_common::config::get_online_state(), 0);
++                let mut response = hbb_common::rendezvous_proto::RendezvousMessage::new();
++                response.set_register_pk_response(RegisterPkResponse::default());
++                rendezvous
++                    .send_to(&response.write_to_bytes().unwrap(), peer)
++                    .await
++                    .unwrap();
++
++                crate::ui_interface::start_option_status_sync();
++                while crate::ui_interface::get_connect_status().status_num != 1 {
++                    hbb_common::sleep(0.05).await;
++                }
++            });
++        std::process::exit(CHILD_SUCCESS_EXIT_CODE);
++    }
++
++    fn run_gui_startup_test(name: &str) {
+         let mut child = Command::new(std::env::current_exe().unwrap())
+             .args([
+                 "--exact",
+-                "server::windows_gui_startup_tests::windows_gui_survives_ipc_bind_failure",
++                &format!("server::windows_gui_startup_tests::{name}"),
+                 "--nocapture",
+             ])
+             .env(CHILD_TEST, "1")

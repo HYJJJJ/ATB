@@ -1,9 +1,10 @@
 module.exports = Object.freeze({
   version: '1.5.3-atb.p2p1',
-  bundledVersion: '1.5.3-atb.p2p1-udp-only',
+  bundledVersion: '1.5.3-atb.p2p1-udp-only-r3',
+  linuxBundledVersion: '1.5.3-atb.p2p1-udp-only-r2',
   launcherRevision: 3,
   file: 'ATB-RustDesk.exe',
-  sha256: '2aa1c6a679d1d89d149e50cac376180fe5327ba186a928e7377ef1de0c49a325',
+  sha256: '149cadbc7581d489096fae553eba4599d1edb020ba58f610700f34ede0dc6465',
   // The standalone download stays pinned to the last publicly released launcher.
   tag: 'rustdesk-v1.5.3-atb.p2p1-launcher2',
   asset: 'ATB-RustDesk-1.5.3-atb.p2p1-Windows-x64.exe',

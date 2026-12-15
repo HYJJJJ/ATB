@@ -12,7 +12,7 @@ const bundledClientPath='modules/rustdesk/runtime/ATB-RustDesk.exe';
 const rustDeskRelease = require('../modules/rustdesk/desktop/client-release.cjs');
 const rustDeskArtifacts = {
   'rustdesk-windows': `ATB-RustDesk-${rustDeskRelease.bundledVersion}-Windows-x64.exe`,
-  'rustdesk-linux': `ATB-RustDesk-${rustDeskRelease.bundledVersion}-Linux-x64.deb`,
+  'rustdesk-linux': `ATB-RustDesk-${rustDeskRelease.linuxBundledVersion}-Linux-x64.deb`,
 };
 export function assertPublicBinary(content,filename){
   if(filename!==bundledClientPath||createHash('sha256').update(content).digest('hex')!==require('../modules/rustdesk/desktop/client-release.cjs').sha256)throw Error(`Public binary checksum rejected: ${filename}`);

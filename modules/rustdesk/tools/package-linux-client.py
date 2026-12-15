@@ -11,7 +11,7 @@ from client_profile import profile
 
 
 CORE_VERSION = "1.5.3-atb.p2p1"
-DEB_VERSION = "1.5.3+atb.p2p1+udp.only-1"
+DEB_VERSION = "1.5.3+atb.p2p1+udp.only-2"
 MAX_GLIBC = (2, 31)
 RUNTIME_SHA256 = "81096d2f65fd43352540c351bca15bb0712a2a6f9efa4c95e9fff25cb97b3b81"
 

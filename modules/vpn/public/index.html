@@ -23,6 +23,7 @@
 <dialog id="detail" aria-labelledby="detailName"><div class="dialog-inner">
 <div class="dialog-head"><div><h2><span id="detailName"></span><span id="detailState" class="pill">可用</span></h2><p id="detailType">Clash Verge / Mihomo 订阅</p></div><button class="close" aria-label="关闭详情" id="close">×</button></div>
 <div class="links" id="links"><div class="input"><input id="detailLink" aria-label="订阅链接" readonly></div><button class="btn" id="copy">复制链接</button></div>
+<p id="detailNotice" class="help" role="status" hidden></p>
 <div class="stats" id="stats"><div class="stat"><span>到期时间</span><b id="detailExpiry"></b></div><div class="stat"><span id="usageLabel">流量用量</span><b id="detailUsage"></b></div><div class="stat"><span>实时速度 ↑ / ↓</span><b id="detailRate"></b></div></div>
 <div id="deviceArea"><div class="device-head"><h3 id="deviceHeading">连接来源与访问记录</h3><span id="deviceCount"></span></div><p class="help" id="deviceHint"></p><div id="devices"></div></div>
 <p id="detailError" class="error" role="alert" hidden></p><div class="dialog-footer" id="dialogActions"><button class="btn" id="edit">编辑设置</button><button class="btn" id="pause">暂停订阅</button><button class="btn danger" id="revoke">撤销订阅</button></div>

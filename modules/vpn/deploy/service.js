@@ -6,7 +6,7 @@ import { isIP } from 'node:net';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import { json, readJson, RequestError } from '../server/http.js';
-import { parseEngineLog, status, Store } from './store.js';
+import { engineId, parseEngineLog, status, Store, subscriptionId } from './store.js';
 
 function authorized(value, token) {
   if (typeof value !== 'string') return false;
@@ -18,7 +18,7 @@ function authorized(value, token) {
 const idPattern = '[a-f0-9]{24}';
 
 function display(item, live) {
-  const { secret, link, events, sources, ...info } = item;
+  const { secret, link, events, sources, connectionVersion, ...info } = item;
   return { ...info, status: status(item), online: live?.online ?? null,
     uploadBps: live?.uploadBps ?? null, downloadBps: live?.downloadBps ?? null };
 }
@@ -141,12 +141,21 @@ export async function createService(settings, { launch = spawn, request = fetch 
 
   async function sample() {
     const [totals, online] = await Promise.all([stats('/traffic'), stats('/online')]);
+    const counts = new Map();
+    const blocked = [];
+    for (const [connectionId, count] of Object.entries(online)) {
+      const id = subscriptionId(connectionId);
+      const item = store.data.subscriptions[id];
+      if (!item || count <= 0) continue;
+      counts.set(id, (counts.get(id) ?? 0) + Number(count));
+      if (engineId(item) !== connectionId) blocked.push(connectionId);
+    }
     const events = pending.slice();
     const observations = [...observedSources.values()];
     const currentSources = new Map();
     for (const [id, addresses] of sessions) {
       const clients = [...addresses.values()].flat();
-      if (clients.length === Number(online[id] ?? 0)) {
+      if (clients.length === (counts.get(id) ?? 0)) {
         currentSources.set(id, new Set(clients));
         for (const sourceIp of currentSources.get(id)) observations.push({ id, sourceIp, at: Date.now() });
       }
@@ -158,11 +167,14 @@ export async function createService(settings, { launch = spawn, request = fetch 
       if (observedSources.get(key) === observation) observedSources.delete(key);
     }
     live = Object.fromEntries(Object.keys(store.data.subscriptions).map(id => [
-      id, { uploadBps: 0, downloadBps: 0, ...rates[id], online: Number(online[id]) || 0,
+      id, { uploadBps: 0, downloadBps: 0, ...rates[id], online: counts.get(id) ?? 0,
         sources: currentSources.get(id) },
     ]));
-    const blocked = Object.values(store.data.subscriptions).filter(item => status(item) !== 'active' && online[item.id] > 0);
-    if (blocked.length) await stats('/kick', blocked.map(item => item.id));
+    for (const item of Object.values(store.data.subscriptions)) {
+      const connectionId = engineId(item);
+      if (status(item) !== 'active' && online[connectionId] > 0) blocked.push(connectionId);
+    }
+    if (blocked.length) await stats('/kick', blocked);
     freshAt = Date.now();
   }
 
@@ -181,7 +193,7 @@ export async function createService(settings, { launch = spawn, request = fetch 
       if (pathname === '/engine/auth' && req.method === 'POST') {
         const { auth } = await readJson(req);
         const item = freshAt > Date.now() - 6000 && store.auth(auth);
-        json(res, 200, item ? { ok: true, id: item.id } : { ok: false });
+        json(res, 200, item ? { ok: true, id: engineId(item) } : { ok: false });
         return;
       }
       const download = /^\/sub\/([a-f0-9]{64})$/.exec(pathname);
@@ -230,12 +242,15 @@ export async function createService(settings, { launch = spawn, request = fetch 
         if (status(item) !== 'active') throw new RequestError(409, '此订阅当前不可用');
         json(res, 200, { url: origin.origin + '/sub/' + item.link });
       } else if (!resource && req.method === 'PATCH') {
-        const next = await store.change(id, await readJson(req));
+        const { item: next, configurationChanged, previousEngineId } = await store.change(id, await readJson(req));
         let disconnectPending = false;
-        if (status(next) !== 'active') {
-          try { await stats('/kick', [id]); } catch { disconnectPending = true; }
+        if (previousEngineId !== engineId(next)) {
+          try {
+            const online = await stats('/online');
+            if (online[previousEngineId] > 0) await stats('/kick', [previousEngineId]);
+          } catch { disconnectPending = true; }
         }
-        json(res, 200, { subscription: display(next, live?.[id]), disconnectPending });
+        json(res, 200, { subscription: display(next, live?.[id]), configurationChanged, disconnectPending });
       } else {
         throw new RequestError(405, '请求方法不受支持');
       }

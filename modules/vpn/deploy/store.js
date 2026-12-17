@@ -7,6 +7,10 @@ import { RequestError } from '../server/http.js';
 const random = bytes => randomBytes(bytes).toString('hex');
 const day = 86400000;
 const maxEvents = 2000;
+const policyFields = ['name', 'expiresAt', 'quotaBytes', 'upMbps', 'downMbps', 'recordTargets'];
+
+export const engineId = item => item.connectionVersion ? item.id + '-' + item.connectionVersion : item.id;
+export const subscriptionId = id => typeof id === 'string' ? /^([a-f0-9]{24})(?:-[a-f0-9]{16})?$/.exec(id)?.[1] : undefined;
 export const status = (item, now = Date.now()) => {
   if (item.state !== 'active') return item.state;
   if (item.expiresAt && item.expiresAt <= now) return 'expired';
@@ -79,9 +83,13 @@ export class Store {
       if (!item) throw new RequestError(404, '找不到订阅');
       if (item.state === 'revoked') throw new RequestError(409, '订阅已撤销');
       const policy = validate({ ...item, ...body }, item);
+      const configurationChanged = policyFields.some(field => policy[field] !== item[field]);
+      const previousEngineId = engineId(item);
+      if (configurationChanged || policy.state !== item.state) item.connectionVersion = random(8);
       Object.assign(item, policy);
       if (item.state === 'revoked') { item.secret = null; item.link = null; }
-      return item;
+      else if (configurationChanged) item.secret = random(32);
+      return { item, configurationChanged, previousEngineId };
     });
   }
 
@@ -104,16 +112,21 @@ export class Store {
       const elapsed = data.engine === engine ? now - (data.sampledAt || now) : 0;
       if (data.engine !== engine) { data.engine = engine; data.counters = {}; }
       const rates = {};
-      for (const [id, counters] of Object.entries(totals)) {
-        const item = Object.hasOwn(data.subscriptions, id) && data.subscriptions[id];
+      for (const [connectionId, counters] of Object.entries(totals)) {
+        const id = subscriptionId(connectionId);
+        const item = id && Object.hasOwn(data.subscriptions, id) && data.subscriptions[id];
         if (!item || ![counters?.tx, counters?.rx].every(value => Number.isSafeInteger(value) && value >= 0)) continue;
-        const previous = data.counters[id] || { tx: 0, rx: 0 };
+        const previous = data.counters[connectionId] || { tx: 0, rx: 0 };
         const upload = counters.tx >= previous.tx ? counters.tx - previous.tx : counters.tx;
         const download = counters.rx >= previous.rx ? counters.rx - previous.rx : counters.rx;
         item.upload += upload;
         item.download += download;
-        data.counters[id] = counters;
-        if (elapsed >= 500) rates[id] = { uploadBps: Math.round(upload * 1000 / elapsed), downloadBps: Math.round(download * 1000 / elapsed) };
+        data.counters[connectionId] = counters;
+        if (elapsed >= 500) {
+          const rate = rates[id] ??= { uploadBps: 0, downloadBps: 0 };
+          rate.uploadBps += Math.round(upload * 1000 / elapsed);
+          rate.downloadBps += Math.round(download * 1000 / elapsed);
+        }
       }
       data.sampledAt = now;
       for (const event of events) {
@@ -151,16 +164,17 @@ function splitAddress(value) {
 export function parseEngineLog(line, now = Date.now()) {
   let data;
   try { data = JSON.parse(line); } catch { return; }
-  if (!/^[a-f0-9]{24}$/.test(data?.id)) return;
+  const id = subscriptionId(data?.id);
+  if (!id) return;
   const client = splitAddress(data.addr);
   if (!client || !isIP(client.host)) return;
   const loggedAt = typeof data.time === 'number' ? Math.round(data.time < 1e12 ? data.time * 1000 : data.time) : Date.parse(data.time);
   const at = Number.isFinite(loggedAt) && loggedAt > now - day && loggedAt <= now + 60000 ? loggedAt : now;
   if (data.msg === 'client connected' || data.msg === 'client disconnected') {
-    return { id: data.id, at, sourceIp: client.host, address: data.addr, connected: data.msg === 'client connected' };
+    return { id, at, sourceIp: client.host, address: data.addr, connected: data.msg === 'client connected' };
   }
   const protocol = data.msg === 'TCP request' ? 'TCP' : data.msg === 'UDP request' ? 'UDP' : null;
   const target = protocol && splitAddress(data.reqAddr);
   if (!target) return;
-  return { id: data.id, at, protocol, sourceIp: client.host, target: target.host, port: target.port };
+  return { id, at, protocol, sourceIp: client.host, target: target.host, port: target.port };
 }

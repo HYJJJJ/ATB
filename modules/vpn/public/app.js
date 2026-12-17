@@ -35,6 +35,7 @@ let items = [];
 let existing = [];
 let selected;
 let editId;
+let editExpiry;
 let changing = false;
 let connected = false;
 let refreshing;
@@ -363,7 +364,7 @@ function renderLegacy(snapshot, previous) {
   }
 }
 
-async function openDetail(item, notice = '') {
+async function openDetail(item, notice = '', updateNotice = '') {
   clearTimeout(liveTimer);
   const generation = ++detailGeneration;
   selected = item;
@@ -374,6 +375,7 @@ async function openDetail(item, notice = '') {
   $('copy').disabled = !item.url;
   $('copy').textContent = '复制链接';
   message('detailError', notice);
+  message('detailNotice', updateNotice);
   $('dialogActions').hidden = !item.id;
   $('detailRate').title = '';
   summarizeDetail(item);
@@ -518,6 +520,7 @@ function updatePeriod() {
 function resetForm(notice = defaultNotice) {
   form.reset();
   editId = undefined;
+  editExpiry = undefined;
   $('builderTitle').textContent = '新建订阅链接';
   $('save').textContent = '创建订阅链接';
   $('cancelEdit').hidden = true;
@@ -534,11 +537,12 @@ $('edit').addEventListener('click', () => {
   $('save').textContent = '保存订阅设置';
   $('cancelEdit').hidden = false;
   $('notice').className = 'help';
-  $('notice').textContent = defaultNotice;
+  $('notice').textContent = '保存变更后，使用旧配置的客户端须在原订阅地址更新后才能继续连接。';
   $('name').value = item.name;
   $('period').value = item.expiresAt ? 'custom' : '';
   const expiry = new Date(item.expiresAt);
   $('date').value = item.expiresAt ? new Date(item.expiresAt - expiry.getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '';
+  editExpiry = { value: $('date').value, timestamp: item.expiresAt };
   $('quota').value = item.quotaBytes ? item.quotaBytes / 1024 ** 3 : '';
   $('upload').value = item.upMbps ?? '';
   $('download').value = item.downMbps ?? '';
@@ -556,7 +560,9 @@ form.addEventListener('submit', async event => {
   syncControls();
   const id = editId;
   const period = $('period').value;
-  const expiresAt = period === 'custom' ? new Date($('date').value).getTime() : period ? Date.now() + Number(period) * 86400000 : null;
+  const dateValue = $('date').value;
+  const customExpiry = editExpiry?.value === dateValue ? editExpiry.timestamp : new Date(dateValue).getTime();
+  const expiresAt = period === 'custom' ? customExpiry : period ? Date.now() + Number(period) * 86400000 : null;
   try {
     const result = await api(id ? '/' + id : '', id ? 'PATCH' : 'POST', {
       name, expiresAt, quotaBytes: $('quota').value ? Math.round(Number($('quota').value) * 1024 ** 3) : null,
@@ -564,10 +570,11 @@ form.addEventListener('submit', async event => {
       downMbps: $('download').value ? Number($('download').value) : null,
       recordTargets: $('record').checked,
     });
-    resetForm(id ? '订阅设置已保存。' : '订阅已创建，表单已恢复默认设置。');
+    const updateNotice = result.configurationChanged ? '设置已保存。请让用户在 Clash 中更新原订阅链接，恢复代理连接。' : '';
+    resetForm(updateNotice || (id ? '订阅设置已保存。' : '订阅已创建，表单已恢复默认设置。'));
     $('notice').className = 'help success';
     await refresh();
-    void openDetail(result.subscription, result.disconnectPending ? '节点尚未确认断开，会自动重试。' : '');
+    void openDetail(result.subscription, result.disconnectPending ? '正在使旧连接失效，请稍后刷新。' : '', updateNotice);
   } catch (error) {
     $('notice').className = 'help error';
     $('notice').textContent = error.message;

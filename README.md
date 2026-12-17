@@ -68,7 +68,7 @@ RustDesk 客户端已随仓库放在 `modules/rustdesk/runtime/ATB-RustDesk.exe`
 
 DSH 侧栏“添加工作区”可选择已有文件夹，也可在系统选择窗口中新建文件夹。小鲸鱼是助手的默认工作区，始终保留；其他工作区可以右键删除，移除后磁盘文件和会话记录仍会保留。
 
-仅需要 HTTP/HTTPS 服务与网页时使用 **`Start-ATB-Service.cmd`** / `npm start`；旧 `Start-ATB.cmd` 已统一为 DSH 桌面入口。人物检测权重可另运行 `npm run setup:model`；语音识别及本地 TTS 仍按模块说明初始化，不把个人模型、API 密钥和聊天上传 Git。仅准备运行依赖、暂不打开桌面时，可运行 `Start-ATB-Desktop.cmd --setup-only`。
+双击 **`Start-ATB-Service.cmd`** 会启动独立 ATB 服务并在默认浏览器打开工作台，服务已启动时直接打开工作台。仅启动 HTTP/HTTPS 服务可运行 `npm start`。`Start-ATB.cmd` 是 DSH 桌面入口。人物检测权重可另运行 `npm run setup:model`；语音识别及本地 TTS 仍按模块说明初始化，不把个人模型、API 密钥和聊天上传 Git。仅准备运行依赖、暂不打开桌面时，可运行 `Start-ATB-Desktop.cmd --setup-only`。
 
 ### 原生 DSH 桌面
 

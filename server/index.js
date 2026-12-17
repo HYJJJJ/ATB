@@ -3,6 +3,8 @@ import https from 'node:https';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { realpathSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
 import { isIP } from 'node:net';
 import { ensureCertificates } from '../scripts/setup-cert.js';
 import { selectedIp, lanAddresses } from '../scripts/network.js';
@@ -55,10 +57,51 @@ export async function startServers(options = {}) {
   return { secure, plain, config: { ...config, ...modules.config, modules: modules.list() }, modules, shared, accounts, get relay() { return modules.modules.find(item => item.instance.relay)?.instance.relay; }, close };
 }
 let invokedPath; try { if (process.argv[1]) invokedPath = realpathSync(process.argv[1]); } catch {}
+
+async function runningWorkbench(httpsPort) {
+  try {
+    const ca = await readFile(path.join(process.env.CERT_DIR || path.join(root, 'certs'), 'ca.crt'));
+    return await new Promise(resolve => {
+      const req = https.get({ hostname: '127.0.0.1', port: httpsPort, path: '/api/config', ca,
+        signal: AbortSignal.timeout(2500) }, res => {
+        const chunks = [];
+        let length = 0;
+        res.on('data', chunk => {
+          length += chunk.length;
+          if (length > 65536) req.destroy();
+          else chunks.push(chunk);
+        });
+        res.on('error', () => resolve(false));
+        res.on('end', () => {
+          try {
+            const config = JSON.parse(Buffer.concat(chunks));
+            resolve(res.statusCode === 200 && config.app === 'atb' && config.nativeAssistant === false);
+          } catch { resolve(false); }
+        });
+      });
+      req.on('error', () => resolve(false));
+    });
+  } catch { return false; }
+}
+
+function openWorkbench(httpsPort) {
+  const url = `https://127.0.0.1:${httpsPort}/platform`;
+  const result = spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/c', 'start', '', url], { windowsHide: true });
+  if (result.error || result.status !== 0) console.error(`未能打开浏览器，请手动打开 ${url}`);
+  else console.log(`已在浏览器打开 ATB 工作台：${url}`);
+}
+
 if (invokedPath === fileURLToPath(import.meta.url)) {
   try {
-    const instance = await startServers(), { lanIp, httpsPort, publicOrigin, modules } = instance.config;
-    console.log(`ATB · All The Best 已启动\n工作台: ${publicOrigin || `https://${lanIp}:${httpsPort}`}/platform\n模块: ${modules.map(module => module.name).join('、') || '暂无模块'}\n按 Ctrl+C 停止服务。`);
-    for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, async () => { await instance.close(); process.exit(0); });
+    const open = process.platform === 'win32' && process.argv.includes('--open-workbench');
+    const launchPort = open ? port(process.env.HTTPS_PORT, 8443) : null;
+    if (open && await runningWorkbench(launchPort)) {
+      openWorkbench(launchPort);
+    } else {
+      const instance = await startServers(), { lanIp, httpsPort, publicOrigin, modules } = instance.config;
+      console.log(`ATB · All The Best 已启动\n工作台: ${publicOrigin || `https://${lanIp}:${httpsPort}`}/platform\n模块: ${modules.map(module => module.name).join('、') || '暂无模块'}\n按 Ctrl+C 停止服务。`);
+      for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, async () => { await instance.close(); process.exit(0); });
+      if (open) openWorkbench(httpsPort);
+    }
   } catch (error) { console.error(`启动失败：${error.message}`); process.exitCode = 1; }
 }

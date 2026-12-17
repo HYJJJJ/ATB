@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VPN 订阅 · ATB</title>
+<link rel="stylesheet" href="/modules/vpn/app.css">
+<script type="module" src="/modules/vpn/app.js"></script>
+
+</head><body>
+<header class="top" id="back"><span class="brand">ATB</span><span class="slash">/</span><a href="/platform">工作区</a><span class="slash">/</span><span>VPN 订阅</span></header>
+<main>
+<div class="head"><div><h1>VPN 订阅</h1><p>签发订阅链接，查看用量和当前连接的设备。</p></div><button class="btn" id="refresh" type="button">刷新</button></div>
+<p class="help" id="status" role="status">正在连接 VPN 服务…</p><p id="error" class="error" role="alert" hidden></p>
+<section class="panel builder"><h2 id="builderTitle"><span class="square" aria-hidden="true">＋</span>新建订阅链接</h2>
+<form id="create"><div class="form-grid">
+<div class="field"><label for="name">订阅名称</label><div class="input"><input id="name" name="name" required maxlength="80" placeholder="输入订阅名称"></div></div>
+<div class="field"><label for="period">有效期</label><div class="input"><select id="period" name="period"><option value="">不限期</option><option value="7">7 天</option><option value="30">30 天</option><option value="custom">自定义到期时间</option></select></div></div>
+<div class="field"><label for="quota">流量上限</label><div class="input"><input type="number" id="quota" min=".01" step="any" placeholder="不限量"><span class="suffix">GiB</span></div></div>
+<div class="field"><label for="upload">上传速度</label><div class="input"><input type="number" id="upload" min="1" max="100000" placeholder="节点默认"><span class="suffix">Mbps</span></div></div>
+<div class="field"><label for="download">下载速度</label><div class="input"><input type="number" id="download" min="1" max="100000" placeholder="节点默认"><span class="suffix">Mbps</span></div></div>
+<div class="field"><label for="record">访问记录</label><label class="check-field"><input type="checkbox" id="record" checked>记录连接目标</label></div>
+<div class="field" id="dateField" hidden><label for="date">到期时间</label><div class="input"><input type="datetime-local" id="date"></div></div>
+</div><div class="form-footer"><p class="help" id="notice" role="status">速度由支持该参数的客户端应用。</p><div class="action-buttons"><button type="button" id="cancelEdit" class="btn" hidden>取消编辑</button><button type="submit" id="save" class="primary" disabled>创建订阅链接</button></div></div></form></section>
+<section aria-label="已发布订阅"><div class="section-head"><div class="section-title"><h2>已发布订阅</h2><span class="count" id="count">0</span></div><div class="modes" role="group" aria-label="订阅显示方式"><button class="mode" data-mode="list" aria-pressed="true">☰　列表</button><button class="mode" data-mode="cards" aria-pressed="false">▦　卡片</button></div></div><div id="entries"></div>
+</section></main>
+<dialog id="detail" aria-labelledby="detailName"><div class="dialog-inner">
+<div class="dialog-head"><div><h2><span id="detailName"></span><span id="detailState" class="pill">可用</span></h2><p id="detailType">Clash Verge / Mihomo 订阅</p></div><button class="close" aria-label="关闭详情" id="close">×</button></div>
+<div class="links" id="links"><div class="input"><input id="detailLink" aria-label="订阅链接" readonly></div><button class="btn" id="copy">复制链接</button></div>
+<div class="stats" id="stats"><div class="stat"><span>到期时间</span><b id="detailExpiry"></b></div><div class="stat"><span id="usageLabel">流量用量</span><b id="detailUsage"></b></div><div class="stat"><span>实时速度 ↑ / ↓</span><b id="detailRate"></b></div></div>
+<div id="deviceArea"><div class="device-head"><h3 id="deviceHeading">连接来源与访问记录</h3><span id="deviceCount"></span></div><p class="help" id="deviceHint"></p><div id="devices"></div></div>
+<p id="detailError" class="error" role="alert" hidden></p><div class="dialog-footer" id="dialogActions"><button class="btn" id="edit">编辑设置</button><button class="btn" id="pause">暂停订阅</button><button class="btn danger" id="revoke">撤销订阅</button></div>
+</div></dialog>
+<dialog id="confirmRevoke"><form method="dialog" class="dialog-inner"><h2>撤销订阅</h2><p>订阅链接和连接凭证将永久失效。</p><div class="dialog-footer"><button class="btn" value="cancel" autofocus>取消</button><button class="btn danger" value="revoke">永久撤销</button></div></form></dialog>
+<dialog id="remarkDialog" aria-labelledby="remarkTitle">
+<form id="remarkForm" class="dialog-inner">
+<h2 id="remarkTitle">修改备注</h2>
+<p class="help" id="remarkSource"></p>
+<div class="field"><label for="remarkInput">备注名称</label><div class="input"><input id="remarkInput" maxlength="80" placeholder="留空可清除备注" autofocus></div></div>
+<p class="error" id="remarkError" role="alert" hidden></p>
+<div class="dialog-footer"><button type="button" class="btn" id="cancelRemark">取消</button><button class="primary" id="saveRemark">保存备注</button></div>
+</form>
+</dialog>
+</body></html>

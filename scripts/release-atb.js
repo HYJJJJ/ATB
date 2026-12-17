@@ -28,13 +28,13 @@ export function assertPublicSourcePath(filename) {
     || /^desktop\/(?:main|preload|module-host|service|trust|ui-source|tray|music|electron-builder|native-launch|native-permissions)\.cjs$|^desktop\/connect\.(?:js|css|html)$|^desktop\/(?:tray|media-(?:previous|next|pause|play))\.png$/.test(filename)
     || /^(?:server\/[^/]+\.js|public\/[^/]+\.(?:js|css|html|svg)|test\/[^/]+\.test\.js)$/.test(filename)
     || /^scripts\/(?:package-atb|release-atb|check|test-all|test-packaged-atb|test-local-desktop-ui|network|setup-cert)\.js$|^scripts\/start-desktop\.cjs$/.test(filename)
-    || /^modules\/(?:assistant|freecamera|hardware|rustdesk)\/(?:module\.json|package(?:-lock)?\.json|README\.md)$/.test(filename)
+    || /^modules\/(?:assistant|freecamera|hardware|rustdesk|vpn)\/(?:module\.json|package(?:-lock)?\.json|README\.md)$/.test(filename)
     || /^modules\/freecamera\/(?:RECORDING-ARCHIVE\.md|archive\/(?:baidu|receiver|store|verify|worker)\.js|archive\/package\.json)$/.test(filename)
     || /^modules\/assistant\/docs\/licenses\/(?:node|pinyin-pro|dsh-pet|dsh-music-panel)\/(?:LICENSE(?:\.txt)?|provenance\.json)$/.test(filename)
     || /^modules\/assistant\/public\/vision\/(?:LICENSE|(?:tiny_face_detector_model|face_landmark_68_model)-shard1|face_recognition_model-shard[12])$/.test(filename)
     || /^modules\/rustdesk\/tools\/standalone-windows\.nsi$/.test(filename)
-    || /^modules\/(?:assistant|freecamera|hardware|rustdesk)\/(?:server|desktop|public|test|scripts|assistant|deploy|tools)\/[a-zA-Z0-9_.\/-]+\.(?:[cm]?js|html|css|svg|py|sh|service|timer|json|md|txt|ps1|rs)$/.test(filename)
-    || /^modules\/(?:assistant|freecamera|hardware|rustdesk)\/docs\/(?:[a-zA-Z0-9_.-]+\.md|licenses\/[a-zA-Z0-9_.-]+\.txt)$/.test(filename)
+    || /^modules\/(?:assistant|freecamera|hardware|rustdesk|vpn)\/(?:server|desktop|public|test|scripts|assistant|deploy|tools)\/[a-zA-Z0-9_.\/-]+\.(?:[cm]?js|html|css|svg|py|sh|service|timer|json|md|txt|ps1|rs)$/.test(filename)
+    || /^modules\/(?:assistant|freecamera|hardware|rustdesk|vpn)\/docs\/(?:[a-zA-Z0-9_.-]+\.md|licenses\/[a-zA-Z0-9_.-]+\.txt)$/.test(filename)
     || /^modules\/freecamera\/models\/(?:metadata\.json|README\.md|LICENSE(?:\.txt)?)$/.test(filename);
   if (!allowed && filename !== 'modules/assistant/assistant/chattts-speakers.f32') throw Error(`Source file is not explicitly public: ${filename}`);
 }
@@ -51,6 +51,9 @@ export function assertPublicText(content, filename) {
     const classifierFixtures = [[8, 8, 8, 8], [1, 1, 1, 1], [93, 184, 216, 34]].map(parts => parts.join('.'));
     if (filename === 'modules/assistant/test/model-request.test.js' && classifierFixtures.includes(ip)
       || filename === 'modules/assistant/test/public-information-request.test.js' && ip === classifierFixtures[0]) continue;
+    // The subscription generator uses AliDNS and Cloudflare public DoH endpoints.
+    const publicDns = [[223, 5, 5, 5], [223, 6, 6, 6], [1, 1, 1, 1], [1, 0, 0, 1]].map(parts => parts.join('.'));
+    if (filename === 'modules/vpn/deploy/service.js' && publicDns.includes(ip)) continue;
     if (parts.some(n => n > 255)) continue;
     if (parts[0] >= 224 || /^(?:127\.|10\.|192\.168\.|169\.254\.|192\.0\.[02]\.|198\.51\.100\.|203\.0\.113\.)/.test(ip) || parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31 || parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127 || parts[0] === 198 && [18, 19].includes(parts[1])) continue;
     // Version numbers like 0.6.0.1 are not network addresses.
@@ -78,9 +81,9 @@ function packagedSource(filename, variant) {
   if(/^modules\/assistant\/server\/native\/(?:ui|settings-ui|camera-ui|assistant-ui|model-ui|music-ui|session-ui)\/package\.json$/.test(filename))return true;
   if (/^modules\/assistant\/public\/vision\//.test(filename)
     || /^modules\/assistant\/docs\/licenses\/(?:node|pinyin-pro|dsh-pet|dsh-music-panel)\/(?:LICENSE(?:\.txt)?|provenance\.json)$/.test(filename)) return true;
-  return /^modules\/(?:assistant|freecamera|hardware|rustdesk)\/(?:module\.json|package\.json|README\.md)$/.test(filename)
-    || /^modules\/(?:assistant|freecamera|hardware|rustdesk)\/(?:server|desktop|public|assistant)\/[^\s]+\.(?:[cm]?js|html|css|svg|png|jpg|py)$/.test(filename)
-    || /^modules\/(?:assistant|freecamera|hardware|rustdesk)\/deploy\//.test(filename)
+  return /^modules\/(?:assistant|freecamera|hardware|rustdesk|vpn)\/(?:module\.json|package\.json|README\.md)$/.test(filename)
+    || /^modules\/(?:assistant|freecamera|hardware|rustdesk|vpn)\/(?:server|desktop|public|assistant)\/[^\s]+\.(?:[cm]?js|html|css|svg|png|jpg|py)$/.test(filename)
+    || /^modules\/(?:assistant|freecamera|hardware|rustdesk|vpn)\/deploy\//.test(filename)
     || /^modules\/assistant\/(?:scripts\/(?:setup-(?:assistant-voice|local-tts)\.py|import-chattts-speakers\.py|download-local-tts\.js|setup-native-market\.js|build-native-pet\.js)|assistant\/(?:(?:local-tts-manifest|qwen-tts-capabilities)\.json|chattts-speakers\.(?:json|f32))|server\/volcengine-voices\.json|docs\/(?:THIRD-PARTY-VOICE|LOCAL-TTS-LICENSES)\.md|docs\/licenses\/[^/]+\.txt)$/.test(filename)
     || /^modules\/freecamera\/models\/(?:metadata\.json|README\.md|LICENSE(?:\.txt)?)$/.test(filename);
 }

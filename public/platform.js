@@ -7,18 +7,22 @@ if (window.atbDesktop?.runtimeInfo) void window.atbDesktop.runtimeInfo().then(in
 let user, needsSetup = false, sessionTask, sessionTimer, noticeTimer, version = 0, installed = [], settingsLoaded = false;
 let background = [], selectedModule = null, orbitPage = 0;
 const ORBIT_PAGE_SIZE = 4;
-// One shared angular velocity keeps the small group separated throughout its orbit.
-// Random starting phase and restrained radial variation avoid a fixed compass layout.
+const SINGLE_ORBIT_CAPACITY = 5;
+const orbitPageSize = () => installed.length <= SINGLE_ORBIT_CAPACITY ? SINGLE_ORBIT_CAPACITY : ORBIT_PAGE_SIZE;
 const orbitPhase = Math.random() * Math.PI * 2;
-const orbitJitter = Array.from({ length: ORBIT_PAGE_SIZE }, () => (Math.random() - .5) * .12);
+const orbitOffsets = Array.from({ length: SINGLE_ORBIT_CAPACITY }, (_, index) => ({
+  angle: (Math.random() - .5) * .16,
+  radius: (index % 2 ? -.055 : .045) + (Math.random() - .5) * .045,
+}));
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let orbitFrame = 0, orbitTime = 0, orbitTick = 0, orbitHover = false, orbitFocus = false, orbitPaused = false;
 let orbitWidth = 0, orbitHeight = 0;
 function placeOrbitNodes() {
   const nodes = [...$('orbit-nodes').children];
   nodes.forEach((node, index) => {
-    const angle = orbitPhase + index * Math.PI * 2 / nodes.length + orbitJitter[index] + orbitTime * Math.PI * 2 / 160000;
-    const radius = 1 + orbitJitter[index] * .3;
+    const offset = orbitOffsets[index];
+    const angle = orbitPhase + index * Math.PI * 2 / nodes.length + offset.angle + orbitTime * Math.PI * 2 / 160000;
+    const radius = 1 + offset.radius;
     const x = orbitWidth * (.36 * Math.cos(angle) + .035 * Math.sin(angle)) * radius;
     const y = orbitHeight * (.30 * Math.sin(angle) - .07 * Math.cos(angle)) * radius;
     node.style.transform = `translate(-50%, -50%) translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)`;
@@ -91,6 +95,7 @@ function moduleSymbol(module, className = 'module-icon') {
     freecamera: '<rect x="3" y="5" width="18" height="14" rx="4"/><circle cx="12" cy="12" r="3.6"/><path d="M17.3 8.5h.01"/>',
     assistant: '<path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3z"/>',
     rustdesk: '<rect x="2.5" y="4" width="19" height="13" rx="2.2"/><path d="M8 21h8m-4-4v4"/>',
+    vpn: '<path d="M12 3 20 6v5c0 4.4-3.1 7.9-8 10-4.9-2.1-8-5.6-8-10V6z"/><path d="m9 12 2 2 4-4"/>',
     module: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
   };
   const symbol = document.createElement('span'); symbol.className = className;
@@ -101,7 +106,7 @@ function selectModule(id, focus = false) {
   const index = installed.findIndex(module => module.id === id);
   if (index < 0) return;
   const module = installed[index]; selectedModule = id;
-  const nextPage = Math.floor(index / ORBIT_PAGE_SIZE);
+  const nextPage = Math.floor(index / orbitPageSize());
   if (nextPage !== orbitPage) { orbitPage = nextPage; renderOrbitPage(); }
   for (const node of $('orbit-nodes').children) {
     const selected = node.dataset.moduleId === id;
@@ -116,11 +121,13 @@ function selectModule(id, focus = false) {
 }
 function renderOrbitPage() {
   orbitHover = false; orbitFocus = false;
-  const start = orbitPage * ORBIT_PAGE_SIZE, modules = installed.slice(start, start + ORBIT_PAGE_SIZE);
-  $('orbit-pagination').hidden = installed.length <= ORBIT_PAGE_SIZE;
-  $('orbit-page-status').textContent = (orbitPage + 1) + ' / ' + Math.max(1, Math.ceil(installed.length / ORBIT_PAGE_SIZE));
+  const pageSize = orbitPageSize();
+  const start = orbitPage * pageSize, modules = installed.slice(start, start + pageSize);
+  $('orbit-stage').dataset.nodeCount = String(modules.length);
+  $('orbit-pagination').hidden = installed.length <= pageSize;
+  $('orbit-page-status').textContent = (orbitPage + 1) + ' / ' + Math.max(1, Math.ceil(installed.length / pageSize));
   $('orbit-prev').disabled = orbitPage === 0;
-  $('orbit-next').disabled = start + ORBIT_PAGE_SIZE >= installed.length;
+  $('orbit-next').disabled = start + pageSize >= installed.length;
   $('orbit-nodes').replaceChildren(...modules.map((module, pageIndex) => {
     const index = start + pageIndex;
     const node = document.createElement('button'); node.type = 'button'; node.className = 'orbit-node'; node.dataset.moduleId = module.id; node.dataset.planet = String(index % 4);
@@ -147,7 +154,7 @@ function renderModules(modules, errors) {
   installed = modules; $('module-count').textContent = String(modules.length); $('empty-modules').hidden = modules.length > 0;
   $('orbit-count').textContent = String(modules.length).padStart(2, '0') + ' MODULES';
   $('orbit-stage').closest('.orbit-workspace').classList.toggle('empty-orbit', !modules.length);
-  orbitPage = Math.floor(Math.max(0, modules.findIndex(module => module.id === selectedModule)) / ORBIT_PAGE_SIZE);
+  orbitPage = Math.floor(Math.max(0, modules.findIndex(module => module.id === selectedModule)) / orbitPageSize());
   renderOrbitPage();
   if (modules.length) selectModule(modules.some(module => module.id === selectedModule) ? selectedModule : modules[0].id);
   else { selectedModule = null; $('module-open').hidden = true; }
@@ -158,8 +165,8 @@ function renderModules(modules, errors) {
   if (!modules.length) $('module-list').append(textElement('p','muted','还没有安装模块。'));
   $('module-errors').hidden = !errors.length; $('module-errors').textContent=errors.map(item=>`${item.id}：${item.error}`).join('；');
 }
-$('orbit-prev').addEventListener('click', () => { const module = installed[(orbitPage - 1) * ORBIT_PAGE_SIZE]; if (module) selectModule(module.id); });
-$('orbit-next').addEventListener('click', () => { const module = installed[(orbitPage + 1) * ORBIT_PAGE_SIZE]; if (module) selectModule(module.id); });
+$('orbit-prev').addEventListener('click', () => { const module = installed[(orbitPage - 1) * orbitPageSize()]; if (module) selectModule(module.id); });
+$('orbit-next').addEventListener('click', () => { const module = installed[(orbitPage + 1) * orbitPageSize()]; if (module) selectModule(module.id); });
 async function stopBackground() { const old=background; background=[]; await Promise.allSettled(old.map(item=>item.close?.())); }
 async function startBackground(config, generation) {
   await stopBackground();

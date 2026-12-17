@@ -242,6 +242,20 @@ test('orbit home selects without navigation, opens the intended module and suppo
   await extension.page.getByRole('button', { name: '选择我的笔记', exact: true }).dblclick();
   await extension.page.waitForURL(extension.origin + '/modules/notes/');
 
+  const five = await fixture('five-modules', [
+    ['assistant', '智能助手'], ['freecamera', 'FreeCamera'], ['hardware', '本机硬件'], ['rustdesk', 'RustDesk'], ['vpn', 'VPN 订阅'],
+  ]);
+  for (const [width, height] of [[390, 844], [667, 375], [1440, 900]]) {
+    await five.page.setViewportSize({ width, height });
+    await homeFits(five.page, 'five modules ' + width + 'x' + height);
+    assert.equal(await five.page.locator('.orbit-node').count(), 5);
+    assert.equal(await five.page.locator('#orbit-pagination').isVisible(), false);
+    await five.page.getByRole('button', { name: '选择VPN 订阅', exact: true }).click();
+    assert.equal(await five.page.locator('#module-name').textContent(), 'VPN 订阅');
+  }
+  await five.page.locator('#module-open').click();
+  await five.page.waitForURL(five.origin + '/modules/vpn/');
+
   const dense = await fixture('many-modules', Array.from({ length: 20 }, (_, index) => [
     'tool' + String(index + 1).padStart(2, '0'), index === 0 ? '一个名称比较长的工具模块' : '工具 ' + (index + 1),
   ]));

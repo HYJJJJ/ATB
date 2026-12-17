@@ -12,7 +12,7 @@ export function runtimePackage(pkg) {
   return JSON.parse(JSON.stringify({ name: pkg.name, version: pkg.version, private: true, type: 'module', main: pkg.main, description: pkg.description, author: pkg.author, engines: pkg.engines, dependencies: pkg.dependencies }));
 }
 const require = createRequire(import.meta.url);
-export const fullModuleIds = ['assistant', 'freecamera', 'hardware', 'rustdesk'];
+export const fullModuleIds = ['assistant', 'freecamera', 'hardware', 'rustdesk', 'vpn'];
 const platformDesktop = ['main.cjs', 'preload.cjs', 'module-host.cjs', 'service.cjs', 'trust.cjs', 'ui-source.cjs', 'native-permissions.cjs', 'tray.cjs', 'tray.png', 'music.cjs', 'media-previous.png', 'media-next.png', 'media-pause.png', 'media-play.png', 'connect.html', 'connect.js', 'connect.css'];
 const runtimeExtension = /\.(?:[cm]?js|html|css|svg|png|jpg|py)$/i;
 const forbiddenPart = /^(?:data|certs|private|native-preview|desktop-profile|voice-runtime|tts-runtime|qwen-tts-runtime|\.venv|venv|__pycache__|test-results|exports|\.git)$/i;
@@ -37,7 +37,7 @@ export function assertRuntimePath(relative, variant) {
   const firstParty=parts.includes('node_modules')?parts.slice(0,parts.indexOf('node_modules')):parts;
   if (firstParty.some(part => forbiddenPart.test(part)) || /\.(?:log|pem|key|crt|cer|pfx|p12|dpapi|sqlite|db)$/i.test(relative) || /(?:^|\/)\.env(?:\.|$)/i.test(relative)) throw Error(`Private runtime file rejected: ${relative}`);
   if (variant === 'core' && (parts.includes('modules') || parts.includes('models') || /onnx|sharp|qrcode|turn-server|(?:^|\/)ws\//i.test(relative))) throw Error(`Module file in core: ${relative}`);
-  if (variant === 'core' && parts[0] === 'node_modules' && parts[1] !== 'node-forge') throw Error(`Non-platform dependency in core: ${relative}`);
+  if (variant === 'core' && parts[0] === 'node_modules' && !['node-forge', 'js-yaml', 'argparse'].includes(parts[1])) throw Error(`Non-platform dependency in core: ${relative}`);
 }
 export async function copyRuntimeTree(source, destination) {
   await cp(source, destination, { recursive: true, filter: async filename => {

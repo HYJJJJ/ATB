@@ -38,7 +38,15 @@ test('native planet home matches original available canvas and preserves motion 
     const close=frame.getByRole('dialog').getByRole('button',{name:/^(关闭|Close)$/});
     if(await close.isVisible())await close.click();
     await frame.getByText('ATB',{exact:true}).click();
-    const home=frame.locator('.atb-home');await home.locator('.orbit-node').first().waitFor();
+    const home=frame.locator('.atb-home');
+    await home.getByRole('button',{name:'选择VPN 订阅',exact:true}).waitFor({timeout:5000});
+    assert.equal(await home.locator('.orbit-node').count(),5);
+    assert.equal(await home.getByRole('button',{name:'下一组模块'}).count(),0);
+    await home.getByRole('button',{name:'选择VPN 订阅',exact:true}).dblclick();
+    const vpn=frame.frameLocator('iframe[title="VPN 订阅"]');
+    await vpn.getByRole('heading',{name:'VPN 订阅',exact:true}).waitFor();
+    await frame.locator('.atb-workspace-nav').getByRole('button',{name:'工作区',exact:true}).click();
+    await home.getByRole('button',{name:'选择VPN 订阅',exact:true}).press('Home');
     const old=await context.newPage();await old.goto(origin+'/platform');await old.locator('#workspace:not([hidden])').waitFor();
     // Compare equal usable right-pane canvases, excluding both shells. These
     // fixture-only rules hide the original shell, never reuse it in the product.

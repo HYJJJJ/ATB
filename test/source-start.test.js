@@ -39,7 +39,7 @@ function fixture(t) {
   return { root, put, calls, run, platform: 'win32', arch: 'x64', nodeVersion: '22.15.0', log() {} };
 }
 
-function trackingCheckout(t) {
+function trackingCheckout(t, files = {}) {
   const context = fixture(t);
   const scratch = mkdtempSync(path.join(tmpdir(), 'atb source upstream '));
   t.after(() => rmSync(scratch, { recursive: true, force: true }));
@@ -55,6 +55,7 @@ function trackingCheckout(t) {
   git(context.root, 'init', '--initial-branch=local');
   context.put('.gitignore', 'node_modules/\nlocal-data/\n');
   context.put('scripts/start-desktop.cjs', launcherSource);
+  for (const [name, body] of Object.entries(files)) context.put(name, body);
   git(context.root, 'add', '.');
   git(context.root, 'commit', '-m', 'Initial source');
   git(context.root, 'remote', 'add', 'source', remote);
@@ -86,6 +87,32 @@ test('source startup fetches its configured upstream and runs the updated launch
   assert.match(result.stdout, /updated desktop --isolated undefined/);
   assert.match(result.stdout, /updated launcher/);
   assert.equal((result.stdout.match(/Checking for source updates/g) || []).length, 1);
+});
+
+test('the Windows service shortcut updates source before opening the workbench and preserves local edits', { skip: process.platform !== 'win32' }, t => {
+  const shortcut = readFileSync(new URL('../Start-ATB-Service.cmd', import.meta.url), 'utf8');
+  const { root, git, publish, put, env } = trackingCheckout(t, {
+    'Start-ATB-Service.cmd': shortcut,
+    'server/index.js': "console.log('original service');\n",
+  });
+  const server = "console.log('updated service', ...process.argv.slice(2), Boolean(process.env.ATB_DATA_DIR));\n";
+  publish('server/index.js', server);
+  const expected = publish('Start-ATB-Service.cmd', '@rem Updated shortcut\n' + shortcut);
+  const launch = () => {
+    const result = spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/c', 'Start-ATB-Service.cmd'], { cwd: root, env, encoding: 'utf8', timeout: 20000 });
+    assert.equal(result.status, 0, result.error?.message || result.stderr);
+    return result.stdout;
+  };
+  assert.match(launch(), /updated service --open-workbench true/);
+  assert.equal(git(root, 'rev-parse', 'HEAD'), expected);
+  const newer = publish('server/index.js', "console.log('newer service');\n");
+  put('local-work.txt', 'untracked fixture\n');
+  const output = launch();
+  assert.match(output, /Local changes/);
+  assert.match(output, /updated service --open-workbench true/);
+  assert.equal(git(root, 'rev-parse', '@{upstream}'), newer);
+  assert.equal(git(root, 'rev-parse', 'HEAD'), expected);
+  assert.equal(readFileSync(path.join(root, 'local-work.txt'), 'utf8'), 'untracked fixture\n');
 });
 
 test('source startup preserves local edits and still starts with the current checkout', t => {

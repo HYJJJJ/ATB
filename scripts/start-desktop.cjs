@@ -45,7 +45,7 @@ function updateSource({ root, run, env, log }) {
   if (active.status !== 0 || active.stdout.trim() !== branchRef) return skip('The checked-out branch changed during the update check.');
   const merged = git(['merge', '--ff-only', '--no-autostash', '--no-overwrite-ignore', '--quiet', '--', revision]);
   if (merged.status !== 0) return skip('Could not fast-forward local source.');
-  log(`[ATB] Updated source to ${revision.slice(0, 12)}. Restarting the launcher.`);
+  log(`[ATB] Updated source to ${revision.slice(0, 12)}.`);
   return true;
 }
 
@@ -126,6 +126,7 @@ function startDesktop(options = {}) {
   const restarted = env.ATB_SOURCE_UPDATE_REEXEC === '1';
   delete env.ATB_SOURCE_UPDATE_REEXEC;
   if (!restarted && updateSource({ root, run, env, log })) {
+    log('[ATB] Restarting the launcher.');
     const result = run(process.execPath, [path.join(root, 'scripts/start-desktop.cjs'), ...args], {
       cwd: root, env: { ...env, ATB_SOURCE_UPDATE_REEXEC: '1' }, windowsHide: true, stdio: 'inherit',
     });
@@ -143,6 +144,13 @@ function startDesktop(options = {}) {
 
 module.exports = { prepareDesktop, startDesktop };
 if (require.main === module) {
-  try { startDesktop({ args: process.argv.slice(2) }); }
+  const args = process.argv.slice(2);
+  try {
+    if (args.length === 1 && args[0] === '--update-only') {
+      updateSource({ root: path.resolve(__dirname, '..'), run: spawnSync, env: process.env, log: console.log });
+    } else {
+      startDesktop({ args });
+    }
+  }
   catch (error) { console.error('[ATB] ' + error.message); process.exitCode = 1; }
 }

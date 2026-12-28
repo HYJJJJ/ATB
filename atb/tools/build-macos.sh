@@ -30,6 +30,15 @@ case "$arch" in
         flutter_version=3.24.5
         triplet=x64-osx
         export MACOSX_DEPLOYMENT_TARGET=10.14
+        # FFmpeg's VideoToolbox availability checks use Apple's Clang runtime.
+        # Rust passes -nodefaultlibs when linking and does not add this archive.
+        clang_runtime=$(xcrun clang -arch "$arch" --print-libgcc-file-name)
+        [[ -f $clang_runtime ]] || { echo "Missing Clang runtime: $clang_runtime" >&2; exit 1; }
+        if ! xcrun nm -arch "$arch" -gU "$clang_runtime" | awk '$NF == "___isPlatformVersionAtLeast" { found = 1 } END { exit !found }'; then
+            echo "Missing VideoToolbox availability symbol in $clang_runtime" >&2
+            exit 1
+        fi
+        export CARGO_TARGET_X86_64_APPLE_DARWIN_RUSTFLAGS="-C link-arg=$clang_runtime"
         ;;
     *) echo "Unsupported Mac architecture: $arch" >&2; exit 1 ;;
 esac

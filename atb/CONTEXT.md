@@ -1,5 +1,7 @@
 # ATB RustDesk · 开发接续
 
+2026-12-28 Intel Mac 构建优先。上一轮 x86_64 Flutter 通过 173 项、跳过 1 项，Rust 的 FFmpeg VideoToolbox 链接缺少 Apple Clang 运行库符号。Intel 构建脚本增加本架构的 Clang 运行库和符号检查，保留硬件编解码和原 macOS 链接参数；修复待原生运行器与 DMG 校验。上轮 arm64 DMG 已通过原生架构、签名、版本和磁盘映像验证。现用旧界面、UDP-only 连接及默认 40 画质、60 FPS 目标、H.265 优先、I420 沿用。Mac ↔ Windows 远控待实机检验。
+
 2026-12-15 修复 Windows UDP-only 便携版在新窗口启动后旧窗口挂起退出时，接收远控后台未接管的问题。复用后台的窗口持续监听原 IPC，断开后重新检查并沿用原有用户态后台启动逻辑。Windows 回归测试使用独立 IPC 和本机 UDP 注册服务器，验证旧后台退出后重新注册，收到注册回复才进入就绪。
 
 2026-12-15 处理 UDP-only 重连在收到 RDP? 后仍未得到 RDP! 的问题。UDP socket 在打洞期间保持未连接，允许向相同 IP 下实际观察到的端口回复和探测。控制端收到对应随机事务 ID 的确认后锁定端口，被控端将首个 KCP SYN 交给 KCP。Windows IPv4/IPv6 实际端口与登记端口不一致的回环回归、打洞期限及 UDP-only 的 TCP/中继禁用测试通过。ATB 发布补丁包含本次改动。公网复连需要实机确认。

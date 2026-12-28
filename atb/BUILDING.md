@@ -36,6 +36,28 @@ cargo build --locked --release --lib --features flutter,hwcodec,vram --target x8
 
 本次 Windows 发行复用官方 `1.5.3+71` 的原生运行器和 Flutter 资源，仅重编 Rust 核心；并非本分支重新构建整个 Flutter UI。资源的逐文件摘要见 `atb/runtime-reference.json`。对应 Flutter UI、原生运行器源码均在本分支；运行时第三方许可见包中 `client/data/flutter_assets/NOTICES.Z`。
 
+## 构建 macOS 测试版
+
+使用 Mac 的原生架构终端和完整 Xcode。Apple Silicon 使用 Flutter 3.44.9 和 ScreenCaptureKit，Intel 使用 Flutter 3.24.5。两者用 Rust 1.90.0、固定 vcpkg 基线和原有 Flutter 界面。与 ATB 当前内置 Windows 客户端一样启用 `atb-udp-only`，通过设备 ID 发起的会话只接受 IPv4 或 IPv6 UDP/KCP 直连，设备注册和协商仍可使用 TCP 信令。新连接默认自定义画质 40、目标 60 FPS、H.265 优先和 I420。保存过的画面设置继续优先，实际编码取决于双方能力。
+
+1. 准备独立源码目录及专用 Flutter SDK。脚本按原生架构应用上游的 Flutter 兼容补丁，Apple Silicon 构建还会选择 CocoaPods。
+2. 确认 `xcodebuild -version` 可用，把对应 Flutter SDK 的 `bin` 加进 `PATH` 并安装 CocoaPods、NASM 2.16.03、Rustup 和以下 Homebrew 依赖。
+
+   ```sh
+   brew install llvm gnu-sed autoconf automake libtool pkg-config cmake ninja
+   rustup toolchain install 1.90.0
+   ```
+
+3. 在源码根目录运行下面的命令。
+
+   ```sh
+   bash atb/tools/build-macos.sh "$HOME/Desktop/ATB-RustDesk-build"
+   ```
+
+脚本执行 Flutter 测试及原生 P2P 选择器、KCP 回环测试，构建完整 `.app`，检查架构和版本后输出 `.dmg` 及 SHA-256。DMG 内的应用使用临时签名，未经过 Developer ID 签名和 Apple 公证。自建 ID／中继地址和 Key 通过客户端的网络设置录入。
+
+`.github/workflows/atb-macos-build.yml` 使用两个原生 GitHub Actions 运行器，可在专门的 `atb-macos-build/*` 分支构建。产物在对应 Actions 运行页保留 14 天。Mac 实机验收涵盖启动、连接 Windows、质量监视器的 UDP 直连状态和实际画面。Mac 作为被控端时再检查 macOS 的屏幕录制和辅助功能授权。
+
 ## 测试
 
 运行实际源码内的选择器优先窗口和原生 UDP/KCP 回环测试：

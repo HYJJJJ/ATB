@@ -1,0 +1,56 @@
+name: ATB RustDesk macOS test build
+
+on:
+  push:
+    branches: ['atb-macos-build/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            flutter: '3.44.9'
+          - runner: macos-15-intel
+            arch: x86_64
+            flutter: '3.24.5'
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Install build tools
+        shell: bash
+        run: |
+          test "$(uname -m)" = '${{ matrix.arch }}'
+          brew install llvm gnu-sed autoconf automake libtool
+          for package in pkg-config cmake ninja; do
+            command -v "$package" >/dev/null || brew install "$package"
+          done
+          curl --retry 3 --max-time 180 -fsSLo "$RUNNER_TEMP/nasm.zip" https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/macosx/nasm-2.16.03-macosx.zip
+          unzip -q "$RUNNER_TEMP/nasm.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/nasm-2.16.03" >> "$GITHUB_PATH"
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: ${{ matrix.flutter }}
+      - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
+        with:
+          toolchain: '1.90.0'
+      - name: Build and check DMG
+        run: bash atb/tools/build-macos.sh "$RUNNER_TEMP/atb-macos"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: ATB-RustDesk-macOS-${{ matrix.arch }}
+          path: ${{ runner.temp }}/atb-macos/
+          if-no-files-found: error
+          retention-days: 14

@@ -1075,6 +1075,10 @@ abstract class Rustdesk {
 
   FlutterRustBridgeTaskConstMeta get kMainRemovePeerConstMeta;
 
+  bool isSelinuxEnforcing({dynamic hint});
+
+  FlutterRustBridgeTaskConstMeta get kIsSelinuxEnforcingConstMeta;
+
   bool mainHasHwcodec({dynamic hint});
 
   FlutterRustBridgeTaskConstMeta get kMainHasHwcodecConstMeta;
@@ -5569,6 +5573,22 @@ class RustdeskImpl implements Rustdesk {
       const FlutterRustBridgeTaskConstMeta(
         debugName: "main_remove_peer",
         argNames: ["id"],
+      );
+
+  bool isSelinuxEnforcing({dynamic hint}) {
+    return _platform.executeSync(FlutterRustBridgeSyncTask(
+      callFfi: () => _platform.inner.wire_is_selinux_enforcing(),
+      parseSuccessData: _wire2api_bool,
+      constMeta: kIsSelinuxEnforcingConstMeta,
+      argValues: [],
+      hint: hint,
+    ));
+  }
+
+  FlutterRustBridgeTaskConstMeta get kIsSelinuxEnforcingConstMeta =>
+      const FlutterRustBridgeTaskConstMeta(
+        debugName: "is_selinux_enforcing",
+        argNames: [],
       );
 
   bool mainHasHwcodec({dynamic hint}) {
@@ -11794,6 +11814,16 @@ class RustdeskWire implements FlutterRustBridgeWireBase {
               ffi.Pointer<wire_uint_8_list>)>>('wire_main_remove_peer');
   late final _wire_main_remove_peer = _wire_main_remove_peerPtr
       .asFunction<void Function(int, ffi.Pointer<wire_uint_8_list>)>();
+
+  WireSyncReturn wire_is_selinux_enforcing() {
+    return _wire_is_selinux_enforcing();
+  }
+
+  late final _wire_is_selinux_enforcingPtr =
+      _lookup<ffi.NativeFunction<WireSyncReturn Function()>>(
+          'wire_is_selinux_enforcing');
+  late final _wire_is_selinux_enforcing =
+      _wire_is_selinux_enforcingPtr.asFunction<WireSyncReturn Function()>();
 
   WireSyncReturn wire_main_has_hwcodec() {
     return _wire_main_has_hwcodec();

@@ -2507,6 +2507,23 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
 }
 
 pub fn load_custom_client() {
+    #[cfg(target_os = "macos")]
+    {
+        config::DEFAULT_LOCAL_SETTINGS.write().unwrap().extend(
+            [keys::OPTION_ENABLE_UDP_PUNCH, keys::OPTION_ENABLE_IPV6_PUNCH]
+                .map(|key| (key.to_owned(), "Y".to_owned())),
+        );
+        config::DEFAULT_DISPLAY_SETTINGS.write().unwrap().extend(
+            [
+                (keys::OPTION_IMAGE_QUALITY, "custom"),
+                (keys::OPTION_CUSTOM_IMAGE_QUALITY, "40"),
+                (keys::OPTION_CUSTOM_FPS, "60"),
+                (keys::OPTION_CODEC_PREFERENCE, "h265"),
+                (keys::OPTION_I444, "N"),
+            ]
+            .map(|(key, value)| (key.to_owned(), value.to_owned())),
+        );
+    }
     #[cfg(debug_assertions)]
     if let Ok(data) = std::fs::read_to_string("./custom.txt") {
         read_custom_client(data.trim());

@@ -34,7 +34,7 @@ esac
 
 xcodebuild -version
 export PATH="$(brew --prefix gnu-sed)/libexec/gnubin:$PATH"
-export LIBCLANG_PATH="$(brew --prefix llvm)/lib"
+export LIBCLANG_PATH="${LIBCLANG_PATH:-$(brew --prefix llvm)/lib}"
 for program in flutter dart cargo nasm pod pkg-config cmake ninja autoconf automake libtool; do
     command -v "$program" >/dev/null || { echo "Missing $program" >&2; exit 1; }
 done

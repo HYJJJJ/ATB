@@ -24,6 +24,7 @@ jobs:
             flutter: '3.24.5'
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_UPGRADE: '1'
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
@@ -32,7 +33,10 @@ jobs:
         shell: bash
         run: |
           test "$(uname -m)" = '${{ matrix.arch }}'
-          brew install llvm gnu-sed autoconf automake libtool
+          llvm_prefix=$(brew --prefix llvm@18)
+          test -f "$llvm_prefix/lib/libclang.dylib"
+          echo "LIBCLANG_PATH=$llvm_prefix/lib" >> "$GITHUB_ENV"
+          brew install gnu-sed autoconf automake libtool
           for package in pkg-config cmake ninja; do
             command -v "$package" >/dev/null || brew install "$package"
           done

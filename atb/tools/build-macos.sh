@@ -15,6 +15,8 @@ output=$(cd "$1" && pwd)
 cd "$(dirname "$0")/../.."
 
 export RUSTUP_TOOLCHAIN=1.90.0
+export CARGO_PROFILE_RELEASE_LTO=thin
+export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=8
 build_args=(--flutter --hwcodec --unix-file-copy-paste)
 arch=$(uname -m)
 case "$arch" in
@@ -96,9 +98,9 @@ app=flutter/build/macos/Build/Products/Release/RustDesk.app
 runner="$app/Contents/MacOS/RustDesk"
 core="$app/Contents/Frameworks/liblibrustdesk.dylib"
 service="$app/Contents/MacOS/service"
-lipo -verify_arch "$arch" "$runner"
-lipo -verify_arch "$arch" "$core"
-lipo -verify_arch "$arch" "$service"
+lipo "$runner" -verify_arch "$arch"
+lipo "$core" -verify_arch "$arch"
+lipo "$service" -verify_arch "$arch"
 codesign --force --sign - "$service"
 codesign --force --sign - --entitlements flutter/macos/Runner/Release.entitlements "$app"
 codesign --verify --deep --strict "$app"
